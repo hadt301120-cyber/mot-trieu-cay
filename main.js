@@ -1,0 +1,703 @@
+import * as THREE from 'three';
+import * as E from './econ.js';
+
+const $ = id => document.getElementById(id);
+
+// ---------------- Lưu / tải ----------------
+const KEY = 'mot-trieu-cay-v1';
+let S = load();
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY));
+    if (d && Array.isArray(d.tl)) return Object.assign(E.fresh(), d);
+  } catch (e) {}
+  return E.fresh();
+}
+function save() { S.t = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+setInterval(save, 5000);
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(); else catchUp(); });
+addEventListener('pagehide', save);
+
+// ---------------- Định dạng số ----------------
+const UNITS = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi'];
+function fmt(n) {
+  n = Math.floor(n);
+  if (n < 1000) return String(n);
+  if (n < 1e6 && n % 1 === 0 && n < 10000) return n.toLocaleString('vi-VN');
+  let u = 0; while (n >= 1000 && u < UNITS.length - 1) { n /= 1000; u++; }
+  return (n < 10 ? n.toFixed(2) : n < 100 ? n.toFixed(1) : n.toFixed(0)).replace('.', ',') + UNITS[u];
+}
+const fmtTime = s => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return (h ? h + ' giờ ' : '') + m + ' phút'; };
+
+// ---------------- Âm thanh (tạo bằng WebAudio, không cần file) ----------------
+let ac = null, soundOn = true;
+try { soundOn = localStorage.getItem(KEY + '-snd') !== '0'; } catch (e) {}
+function audio() {
+  if (!soundOn) return null;
+  if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } }
+  if (ac.state === 'suspended') ac.resume();
+  return ac;
+}
+function thunk(pitch = 1, vol = .25) {
+  const a = audio(); if (!a) return;
+  const t = a.currentTime, o = a.createOscillator(), g = a.createGain();
+  o.type = 'triangle'; o.frequency.setValueAtTime(180 * pitch, t); o.frequency.exponentialRampToValueAtTime(60 * pitch, t + .12);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + .15);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + .16);
+  const len = a.sampleRate * .05, b = a.createBuffer(1, len, a.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  const n = a.createBufferSource(), f = a.createBiquadFilter(), g2 = a.createGain();
+  n.buffer = b; f.type = 'bandpass'; f.frequency.value = 1200 * pitch; g2.gain.value = vol * .8;
+  n.connect(f).connect(g2).connect(a.destination); n.start(t);
+}
+function chime(f0 = 660) {
+  const a = audio(); if (!a) return;
+  const t = a.currentTime;
+  [1, 1.25, 1.5].forEach((m, i) => {
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = 'sine'; o.frequency.value = f0 * m;
+    g.gain.setValueAtTime(0, t + i * .06); g.gain.linearRampToValueAtTime(.12, t + i * .06 + .01); g.gain.exponentialRampToValueAtTime(.001, t + i * .06 + .35);
+    o.connect(g).connect(a.destination); o.start(t + i * .06); o.stop(t + i * .06 + .4);
+  });
+}
+
+// ---------------- Cảnh 3D ----------------
+const canvas = $('cv');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(38, 1, .1, 220);
+const CAM_LOOK = new THREE.Vector3(.7, 1.45, 0);
+
+// vật liệu toon 3 bậc sáng, giống tranh vẽ tay
+const grad = new THREE.DataTexture(new Uint8Array([95, 175, 255]), 3, 1, THREE.RedFormat);
+grad.minFilter = grad.magFilter = THREE.NearestFilter; grad.needsUpdate = true;
+const matCache = new Map();
+function toon(color, emissive) {
+  const k = color + '/' + (emissive || 0);
+  if (!matCache.has(k)) matCache.set(k, new THREE.MeshToonMaterial({ color, gradientMap: grad, emissive: emissive || 0 }));
+  return matCache.get(k);
+}
+const INK = new THREE.MeshBasicMaterial({ color: 0x3a2a1c, side: THREE.BackSide });
+const G = {
+  sphere: new THREE.SphereGeometry(1, 22, 16),
+  cone: new THREE.ConeGeometry(1, 1, 18),
+  cyl: new THREE.CylinderGeometry(1, 1, 1, 16),
+  tcyl: new THREE.CylinderGeometry(.7, 1, 1, 16),
+  box: new THREE.BoxGeometry(1, 1, 1),
+  torus: new THREE.TorusGeometry(1, .28, 10, 24),
+};
+// tạo một khối: hình, màu, vị trí, kích thước, có viền đen hay không
+function part(geo, color, pos, scl, opt = {}) {
+  const m = new THREE.Mesh(G[geo], opt.mat || toon(color, opt.em));
+  if (pos) m.position.set(...pos);
+  if (scl) Array.isArray(scl) ? m.scale.set(...scl) : m.scale.setScalar(scl);
+  if (opt.rot) m.rotation.set(...opt.rot);
+  if (opt.line) { const o = new THREE.Mesh(G[geo], INK); o.scale.setScalar(1 + opt.line); m.add(o); }
+  m.castShadow = !!opt.shadow;
+  return m;
+}
+const group = (...kids) => { const g = new THREE.Group(); kids.forEach(k => k && g.add(k)); return g; };
+
+// ---------- Bầu trời ----------
+const skyU = { top: { value: new THREE.Color() }, mid: { value: new THREE.Color() }, bot: { value: new THREE.Color() } };
+const sky = new THREE.Mesh(new THREE.SphereGeometry(120, 32, 16), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, uniforms: skyU,
+  vertexShader: 'varying vec3 vP;void main(){vP=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader: 'uniform vec3 top,mid,bot;varying vec3 vP;void main(){float h=vP.y;vec3 c=h>.12?mix(mid,top,smoothstep(.12,.6,h)):mix(bot,mid,smoothstep(-.05,.12,h));gl_FragColor=vec4(c,1.);\n#include <colorspace_fragment>\n}',
+}));
+scene.add(sky);
+scene.fog = new THREE.Fog(0xe6eed8, 22, 75);
+
+// ---------- Ánh sáng ----------
+const hemi = new THREE.HemisphereLight(0xfff4dc, 0x6f9a52, 1.6);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff0d2, 2.4);
+sun.position.set(5, 9, 6); sun.target.position.set(.6, 0, 0);
+sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 30 });
+sun.shadow.bias = -.002; sun.shadow.radius = 4;
+scene.add(sun, sun.target);
+
+// ---------- Mặt đất đồi cỏ ----------
+const groundGeo = new THREE.PlaneGeometry(160, 160, 80, 80);
+{
+  const p = groundGeo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), r = Math.hypot(x, y);
+    const k = THREE.MathUtils.smoothstep(r, 9, 45);
+    p.setZ(i, k * (4 + 3 * Math.sin(x * .09) * Math.cos(y * .07) + 2 * Math.sin(x * .21 + y * .13)));
+  }
+  groundGeo.computeVertexNormals();
+}
+const groundMat = new THREE.MeshToonMaterial({ color: 0x93c66b, gradientMap: grad });
+const ground = new THREE.Mesh(groundGeo, groundMat);
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
+scene.add(ground);
+// lối mòn đất dưới chân
+const path = new THREE.Mesh(new THREE.CircleGeometry(1.6, 32), toon(0xd9b98a));
+path.rotation.x = -Math.PI / 2; path.position.set(.7, .01, .1); path.scale.set(1.3, 1, 1); path.receiveShadow = true;
+scene.add(path);
+
+// núi xa
+const mountains = group();
+[[-40, -60, 22, 26, 0x86a9b9], [-8, -75, 30, 30, 0x7c9fb3], [30, -62, 24, 22, 0x8db0bd], [62, -45, 20, 18, 0x93b4c0], [-66, -38, 18, 16, 0x93b4c0]]
+  .forEach(([x, z, r, h, c]) => mountains.add(part('cone', c, [x, h / 2 - 1, z], [r, h, r])));
+scene.add(mountains);
+
+// hoa dại
+const flowers = new THREE.InstancedMesh(G.sphere, new THREE.MeshToonMaterial({ gradientMap: grad }), 260);
+{
+  const m = new THREE.Matrix4(), c = new THREE.Color(), cols = [0xffffff, 0xfff1a8, 0xf7b8c8, 0xffd36b];
+  let k = 0;
+  for (let i = 0; i < 260; i++) {
+    const a = Math.random() * 6.283, r = 2.2 + Math.random() ** .7 * 18;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    m.makeScale(.05, .04, .05).setPosition(x, .04, z);
+    flowers.setMatrixAt(k, m); flowers.setColorAt(k++, c.set(cols[i % 4]));
+  }
+}
+scene.add(flowers);
+
+// mây bông
+const clouds = [];
+for (let i = 0; i < 8; i++) {
+  const g = group();
+  const n = 4 + (i % 3);
+  for (let j = 0; j < n; j++) g.add(part('sphere', 0xffffff, [j * 1.3 - n * .6, Math.sin(j * 1.7) * .4, Math.cos(j) * .5], 1.1 + Math.sin(j * 2.1 + i) * .45));
+  g.position.set(-45 + i * 13 + Math.random() * 6, 12 + Math.random() * 7, -35 - Math.random() * 25);
+  g.scale.setScalar(1.3 + Math.random());
+  g.userData.v = .25 + Math.random() * .3;
+  clouds.push(g); scene.add(g);
+}
+
+// ---------------- Các vùng rừng ----------------
+const LOOK = [
+  { ground: 0x93c66b, sky: [0x5fa9e2, 0xcde7f0, 0xfbe6c2], fog: 0xe3ecd6, tree: 'Cây sồi', leaf: 0x6fb04f },
+  { ground: 0x7fb466, sky: [0x5596d0, 0xc2deea, 0xf1e4cc], fog: 0xd6e4d4, tree: 'Cây thông', leaf: 0x3f8a5a },
+  { ground: 0xa4cf70, sky: [0x6cbad6, 0xd6eedf, 0xfff0c6], fog: 0xe2efd5, tree: 'Cây tre', leaf: 0x86c04a },
+  { ground: 0xeef3f6, sky: [0x86acd6, 0xdce7f2, 0xf6eee4], fog: 0xe6edf3, tree: 'Thông tuyết', leaf: 0xffffff },
+  { ground: 0x9cc28c, sky: [0x6a5fb5, 0xc8a6d8, 0xffd1bd], fog: 0xd8c4de, tree: 'Cây phép', leaf: 0xf3a9cc },
+];
+
+function makeTree(z, s = 1, rnd = Math.random) {
+  const g = new THREE.Group();
+  const ln = s >= 1 ? .05 : 0, sh = s >= 1;
+  const trunk = c => part('tcyl', c, [0, .55 * s, 0], [.17 * s, 1.1 * s, .17 * s], { line: ln, shadow: sh });
+  if (z === 0) {
+    g.add(trunk(0x8a5a3b));
+    const greens = [0x6fb04f, 0x5f9e45, 0x82c35c];
+    [[0, 1.55, 0, .7], [.45, 1.3, .15, .48], [-.45, 1.35, -.05, .52], [.05, 1.95, .05, .5], [-.15, 1.4, .42, .42]]
+      .forEach(([x, y, zz, r], i) => g.add(part('sphere', greens[i % 3], [x * s, y * s, zz * s], r * s * (.9 + rnd() * .2), { line: ln, shadow: sh })));
+  } else if (z === 1 || z === 3) {
+    g.add(trunk(0x7a4f33));
+    const col = z === 1 ? 0x3f8a5a : 0x4f8a6a;
+    [[1.05, .75, .95], [1.6, .6, .8], [2.1, .45, .65]].forEach(([y, r, h]) => {
+      g.add(part('cone', col, [0, y * s, 0], [r * s, h * s, r * s], { line: ln, shadow: sh }));
+      if (z === 3) g.add(part('cone', 0xffffff, [0, (y + h * .28) * s, 0], [r * .62 * s, h * .45 * s, r * .62 * s]));
+    });
+  } else if (z === 2) {
+    for (let i = 0; i < 4; i++) {
+      const x = (i % 2 - .5) * .28, zz = (Math.floor(i / 2) - .5) * .25, h = 2.3 + (i * .37 % .6);
+      g.add(part('cyl', 0x8cbf4a, [x * s, h / 2 * s, zz * s], [.06 * s, h * s, .06 * s], { line: ln, shadow: sh }));
+      for (let k = 1; k < 4; k++) g.add(part('cyl', 0x6f9c38, [x * s, h * k / 4 * s, zz * s], [.068 * s, .03 * s, .068 * s]));
+      g.add(part('sphere', 0x6aa83f, [x * s * 1.6, h * s, zz * s * 1.6], [.32 * s, .14 * s, .32 * s], { line: ln }));
+    }
+  } else {
+    g.add(trunk(0x6b4a7a));
+    const pinks = [0xf3a9cc, 0xc9a5f0, 0xffc7dc];
+    [[0, 1.55, 0, .7], [.45, 1.3, .15, .48], [-.45, 1.38, -.05, .5], [.05, 1.95, .05, .48]]
+      .forEach(([x, y, zz, r], i) => g.add(part('sphere', pinks[i % 3], [x * s, y * s, zz * s], r * s, { line: ln, shadow: sh })));
+    for (let i = 0; i < 5; i++) g.add(part('sphere', 0, [(rnd() - .5) * 1.4 * s, (1.2 + rnd()) * s, (rnd() - .5) * 1.2 * s], .06 * s, { mat: new THREE.MeshBasicMaterial({ color: 0xfff3b0 }) }));
+  }
+  return g;
+}
+
+// rừng nền (dựng lại khi sang vùng mới)
+let bgForest = group(); scene.add(bgForest);
+const WORK = [[-2.4, -1.9], [3.6, -1.7], [-4.2, -4.2], [5, -4.4]]; // chỗ đứng của người giúp
+const workTrees = [];
+function seeded(n) { let s = n * 9301 + 49297; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
+function buildForest(z) {
+  scene.remove(bgForest); bgForest = group(); workTrees.length = 0;
+  const r = seeded(z + 3);
+  for (let i = 0; i < 46; i++) {
+    const a = r() * 6.283, d = 5 + r() ** .8 * 22, x = Math.cos(a) * d, zz = Math.sin(a) * d;
+    if (zz > 0 && Math.abs(x) < 7) continue; // chừa khoảng trước camera
+    const t = makeTree(z, .9 + r() * .6, r); t.position.set(x, 0, zz); t.rotation.y = r() * 6;
+    bgForest.add(t);
+  }
+  WORK.forEach(([x, zz]) => { const t = makeTree(z, .85, r); t.position.set(x + .75, 0, zz); bgForest.add(t); workTrees.push(t); });
+  scene.add(bgForest);
+}
+
+// ---------------- Nhân vật chibi ----------------
+function makeChar(opt = {}) {
+  const c = new THREE.Group();
+  const shirt = opt.shirt ?? 0x4f7db3, line = .06;
+  c.add(part('cyl', 0x5a4030, [-.1, .17, 0], [.075, .34, .075], { line, shadow: true }));
+  c.add(part('cyl', 0x5a4030, [.1, .17, 0], [.075, .34, .075], { line, shadow: true }));
+  c.add(part('sphere', 0x3e2b1e, [-.1, .03, .05], [.1, .06, .14]));
+  c.add(part('sphere', 0x3e2b1e, [.1, .03, .05], [.1, .06, .14]));
+  c.add(part('tcyl', shirt, [0, .55, 0], [.27, .5, .23], { line, shadow: true }));
+  c.add(part('torus', 0xd9463b, [0, .8, 0], [.17, .17, .17], { rot: [Math.PI / 2, 0, 0] }));
+  // đầu to kiểu chibi
+  const head = group();
+  head.position.y = 1.12;
+  head.add(part('sphere', 0xffe0c4, [0, 0, 0], .36, { line: .04, shadow: true }));
+  head.add(part('sphere', 0x3b2a22, [0, .06, -.04], [.38, .34, .37]));
+  head.add(part('sphere', 0x3b2a22, [-.18, .14, .22], [.14, .1, .1]));
+  head.add(part('sphere', 0x3b2a22, [.12, .16, .25], [.16, .09, .09]));
+  for (const x of [-.13, .13]) {
+    head.add(part('sphere', 0x2a1d16, [x, -.03, .32], [.055, .08, .03]));
+    head.add(part('sphere', 0xffffff, [x + .02, 0, .345], .018));
+    head.add(part('sphere', 0xf5a3a0, [x * 1.5, -.12, .29], [.06, .03, .02]));
+  }
+  head.add(part('sphere', 0x9c4a3a, [0, -.15, .33], [.04, .015, .02]));
+  if (opt.hat !== false) {
+    head.add(part('cyl', 0xe9c46a, [0, .27, 0], [.58, .03, .58], { line: .03 }));
+    head.add(part('sphere', 0xe9c46a, [0, .28, 0], [.3, .22, .3], { line: .04 }));
+    head.add(part('cyl', 0xd9463b, [0, .33, 0], [.27, .06, .27]));
+  }
+  c.add(head); c.userData.head = head;
+  // tay trái
+  const armL = group(part('cyl', shirt, [0, -.16, 0], [.065, .32, .065], { line }), part('sphere', 0xffe0c4, [0, -.34, 0], .085, { line }));
+  armL.position.set(-.3, .74, 0); armL.rotation.z = -.25; c.add(armL);
+  // tay phải cầm dụng cụ
+  const armR = group(part('cyl', shirt, [0, -.16, 0], [.065, .32, .065], { line }));
+  const hand = group(); hand.position.y = -.34; armR.add(hand);
+  const glove = part('sphere', 0xffe0c4, [0, 0, 0], .095, { line });
+  hand.add(glove);
+  const holder = group(); hand.add(holder);
+  armR.position.set(.3, .74, 0); c.add(armR);
+  Object.assign(c.userData, { armR, hand, glove, holder, swing: 1 });
+  return c;
+}
+
+// dụng cụ: cán chạy theo tay (trục -y), lưỡi hướng về -z (chiều chém xuống)
+function makeTool(i) {
+  const g = new THREE.Group(), L = .045;
+  if (i === 1) {
+    g.add(part('cyl', 0x8a5a3b, [0, -.25, 0], [.035, .6, .035], { line: L }));
+    g.add(part('sphere', 0x8f939a, [0, -.5, -.1], [.08, .13, .16], { line: L }));
+  } else if (i === 2) {
+    g.add(part('cyl', 0x7a4f33, [0, -.27, 0], [.035, .66, .035], { line: L }));
+    g.add(part('box', 0x9aa3ad, [0, -.52, -.08], [.05, .16, .14], { line: L }));
+    g.add(part('box', 0xdfe6ec, [0, -.52, -.17], [.03, .26, .06], { line: L }));
+  } else if (i === 3) {
+    g.add(part('box', 0x9b5b2e, [0, -.06, 0], [.07, .14, .12], { line: L }));
+    g.add(part('box', 0xd6dde3, [0, -.42, -.03], [.02, .62, .16], { line: L }));
+  } else if (i === 4) {
+    g.add(part('box', 0xe57a2e, [0, -.1, 0], [.16, .22, .26], { line: L }));
+    g.add(part('box', 0xb8c0c8, [0, -.48, 0], [.04, .62, .1], { line: L }));
+    g.add(part('box', 0x333333, [0, -.48, -.06], [.045, .64, .02]));
+  } else if (i === 5) {
+    g.add(part('cyl', 0x555b60, [0, -.3, 0], [.05, .6, .05], { line: L }));
+    const drum = part('cyl', 0xf2c230, [0, -.66, 0], [.24, .32, .24], { line: L, rot: [0, 0, Math.PI / 2] });
+    for (let k = 0; k < 6; k++) drum.add(part('box', 0xdfe6ec, [Math.cos(k) * 1.05, 0, Math.sin(k) * 1.05], [.25, .9, .1], { rot: [0, -k, 0] }));
+    g.add(drum); g.userData.spin = drum;
+  } else if (i === 6) {
+    g.add(part('cyl', 0xfff3c4, [0, -.3, 0], [.04, .74, .04], { line: L, em: 0x6b5a20 }));
+    g.add(part('sphere', 0x8ff0ff, [0, -.62, -.18], [.05, .26, .24], { line: L, em: 0x2a8fa8 }));
+    const ring = part('torus', 0xbffaff, [0, -.62, -.1], .28, { em: 0x58c8d8 });
+    g.add(ring); g.userData.spin = ring;
+  }
+  return g;
+}
+const GLOVE_COL = [0xffe0c4, 0xf1e1c0, 0xa8693a, 0x9aa3ad, 0xffd84a, 0xbfe8ff];
+const GLOVE_EM = [0, 0, 0, 0, 0x5a4400, 0x2a5a78];
+
+// ---------------- Cây chính ----------------
+const TREE_POS = new THREE.Vector3(1.4, 0, .15);
+let zone = -1, mainTree = null, falling = [], grow = 1, shake = 0;
+function newMainTree() {
+  mainTree = makeTree(zone, 1.08);
+  mainTree.position.copy(TREE_POS); mainTree.rotation.y = Math.random() * 6;
+  mainTree.scale.setScalar(.01); grow = 0;
+  scene.add(mainTree);
+}
+function fellMain() {
+  if (!mainTree) return;
+  if (falling.length < 3) {
+    const f = mainTree; f.userData.t = 0; f.userData.dir = Math.random() < .5 ? 1 : -1;
+    falling.push(f);
+  } else scene.remove(mainTree);
+  newMainTree();
+}
+
+const hero = makeChar();
+hero.position.set(.1, 0, -.15);
+hero.rotation.y = Math.atan2(TREE_POS.x - hero.position.x, TREE_POS.z - hero.position.z) - .7;
+scene.add(hero);
+
+// ---------------- Người giúp ----------------
+function makeBear() {
+  const b = new THREE.Group(), L = .05, c = 0x8b5a3c;
+  b.add(part('sphere', c, [0, .45, 0], [.36, .42, .32], { line: L, shadow: true }));
+  b.add(part('sphere', 0xd9b48c, [0, .42, .22], [.2, .25, .12]));
+  const h = group(part('sphere', c, [0, 0, 0], .27, { line: L }), part('sphere', c, [-.18, .2, 0], .09, { line: L }), part('sphere', c, [.18, .2, 0], .09, { line: L }),
+    part('sphere', 0xd9b48c, [0, -.06, .22], [.11, .08, .08]), part('sphere', 0x2a1d16, [0, -.03, .29], .035), part('sphere', 0x2a1d16, [-.09, .06, .23], .03), part('sphere', 0x2a1d16, [.09, .06, .23], .03));
+  h.position.y = .98; b.add(h);
+  const arm = group(part('cyl', c, [0, -.15, 0], [.08, .3, .08], { line: L }), part('sphere', c, [0, -.3, 0], .1, { line: L }));
+  arm.position.set(.32, .65, 0); b.add(arm); b.userData.arm = arm;
+  return b;
+}
+function makeRobot() {
+  const r = new THREE.Group(), L = .05;
+  r.add(part('box', 0xc58b52, [0, .5, 0], [.5, .55, .38], { line: L, shadow: true }));
+  r.add(part('box', 0xd9a066, [0, 1, 0], [.42, .34, .34], { line: L }));
+  r.add(part('sphere', 0x7fe3ff, [-.1, 1.02, .18], .05, { em: 0x3aa0c8 }));
+  r.add(part('sphere', 0x7fe3ff, [.1, 1.02, .18], .05, { em: 0x3aa0c8 }));
+  r.add(part('cyl', 0x555b60, [0, 1.25, 0], [.015, .18, .015]));
+  r.add(part('sphere', 0xff6a4a, [0, 1.35, 0], .05, { em: 0x802010 }));
+  r.add(part('cyl', 0x555b60, [-.12, .12, 0], [.07, .25, .07], { line: L }));
+  r.add(part('cyl', 0x555b60, [.12, .12, 0], [.07, .25, .07], { line: L }));
+  const arm = group(part('cyl', 0x8a8f95, [0, -.17, 0], [.06, .34, .06], { line: L }), part('box', 0xdfe6ec, [0, -.4, -.08], [.04, .16, .2], { line: L }));
+  arm.position.set(.32, .68, 0); r.add(arm); r.userData.arm = arm;
+  return r;
+}
+function makeDigger() {
+  const d = new THREE.Group(), L = .05;
+  d.add(part('box', 0x4a4a4a, [0, .14, 0], [.9, .22, .6], { line: L, shadow: true }));
+  d.add(part('box', 0xf2b630, [0, .45, 0], [.7, .38, .5], { line: L, shadow: true }));
+  d.add(part('box', 0xbfe6f2, [-.15, .78, 0], [.32, .3, .42], { line: L }));
+  const arm = group(part('box', 0xf2b630, [0, -.3, 0], [.12, .6, .12], { line: L }), part('box', 0x8a8f95, [0, -.65, -.1], [.3, .16, .25], { line: L }));
+  arm.position.set(.4, .6, 0); arm.rotation.z = -.6; d.add(arm); d.userData.arm = arm; d.userData.az = true;
+  return d;
+}
+function makeDragon() {
+  const g = new THREE.Group(), seg = [];
+  for (let i = 0; i < 9; i++) {
+    const s = part('sphere', i % 2 ? 0x8fd6b8 : 0x6fc2a0, [0, 0, 0], .32 * (1 - i * .07), { line: .05 });
+    g.add(s); seg.push(s);
+  }
+  seg[0].add(part('cone', 0xfff3c4, [-.15, .35, 0], [.06, .3, .06], { rot: [0, 0, .3] }), part('cone', 0xfff3c4, [.15, .35, 0], [.06, .3, .06], { rot: [0, 0, -.3] }),
+    part('sphere', 0x2a1d16, [-.13, .08, .26], .05), part('sphere', 0x2a1d16, [.13, .08, .26], .05));
+  g.userData.seg = seg; g.userData.fly = true;
+  return g;
+}
+function makeShip() {
+  const g = new THREE.Group();
+  g.add(part('sphere', 0xc8ccd2, [0, 0, 0], [1.1, .25, 1.1], { line: .04 }));
+  g.add(part('sphere', 0x9fe6ff, [0, .2, 0], [.45, .35, .45], { line: .04, em: 0x2a6a80 }));
+  for (let i = 0; i < 6; i++) g.add(part('sphere', 0xfff3a0, [Math.cos(i) * .85, -.05, Math.sin(i) * .85], .07, { em: 0x9a8a20 }));
+  const beam = new THREE.Mesh(G.tcyl, new THREE.MeshBasicMaterial({ color: 0xa8f0ff, transparent: true, opacity: .35, depthWrite: false }));
+  beam.scale.set(.25, 4, .25); beam.position.y = -2; g.add(beam); g.userData.beam = beam; g.userData.hover = true;
+  return g;
+}
+const HELPER_MAKERS = [
+  () => { const c = makeChar({ shirt: 0x5f9e46 }); c.userData.holder.add(makeTool(1)); c.scale.setScalar(.85); c.userData.arm = c.userData.armR; return c; },
+  makeBear, makeRobot, makeDigger, makeDragon, makeShip,
+];
+const helperObjs = [];
+function syncHelpers() {
+  E.HELPERS.forEach((_, i) => {
+    if (S.helpers[i] > 0 && !helperObjs[i]) {
+      const o = HELPER_MAKERS[i]();
+      if (i < 4) { const [x, z] = WORK[i]; o.position.set(x, 0, z); o.rotation.y = Math.PI / 2; }
+      else if (i === 5) o.position.set(-2.5, 5.2, -7);
+      o.userData.ph = Math.random() * 6;
+      helperObjs[i] = o; scene.add(o);
+    }
+  });
+}
+
+// ---------------- Hạt: lá, vụn gỗ ----------------
+const parts = [];
+const leafGeo = new THREE.PlaneGeometry(.13, .09), chipGeo = new THREE.BoxGeometry(.07, .05, .04);
+function burst(pos, n, kind) {
+  for (let i = 0; i < n; i++) {
+    let m = parts.find(p => !p.visible && p.userData.kind === kind);
+    if (!m) {
+      if (parts.length > 160) return;
+      m = kind === 'leaf' ? new THREE.Mesh(leafGeo, new THREE.MeshToonMaterial({ gradientMap: grad, side: THREE.DoubleSide })) : new THREE.Mesh(chipGeo, toon(0xc9945a));
+      m.userData.kind = kind; parts.push(m); scene.add(m);
+    }
+    if (kind === 'leaf') m.material.color.set(LOOK[zone].leaf);
+    m.visible = true; m.position.copy(pos);
+    const a = Math.random() * 6.283, sp = kind === 'leaf' ? .8 + Math.random() * 1.2 : 1.5 + Math.random() * 2;
+    m.userData.v = new THREE.Vector3(Math.cos(a) * sp, kind === 'leaf' ? Math.random() * 1.5 : 1.5 + Math.random() * 2, Math.sin(a) * sp);
+    m.userData.life = kind === 'leaf' ? 1.4 + Math.random() : .7;
+    m.userData.spin = (Math.random() - .5) * 10;
+  }
+}
+
+// ---------------- Chữ bay ----------------
+const fl = $('fl'), tmpV = new THREE.Vector3();
+let floatCount = 0;
+function floatText(txt, cls, at, jitter = 40) {
+  if (floatCount > 24) return;
+  tmpV.copy(at).project(camera);
+  const r = canvas.getBoundingClientRect();
+  const el = document.createElement('div');
+  el.className = 'num ' + (cls || ''); el.textContent = txt;
+  el.style.left = ((tmpV.x + 1) / 2 * r.width + (Math.random() - .5) * jitter) + 'px';
+  el.style.top = ((1 - tmpV.y) / 2 * r.height + (Math.random() - .5) * jitter * .5) + 'px';
+  fl.appendChild(el); floatCount++;
+  setTimeout(() => { el.remove(); floatCount--; }, 900);
+}
+const banner = $('banner');
+function showBanner(html) { banner.innerHTML = html; banner.classList.add('on'); clearTimeout(showBanner.t); showBanner.t = setTimeout(() => banner.classList.remove('on'), 2200); }
+
+// ---------------- Vùng ----------------
+function setZone(z, quiet) {
+  if (z === zone) return;
+  zone = z;
+  const L = LOOK[z];
+  groundMat.color.set(L.ground);
+  skyU.top.value.set(L.sky[0]); skyU.mid.value.set(L.sky[1]); skyU.bot.value.set(L.sky[2]);
+  scene.fog.color.set(L.fog);
+  path.material = toon(z === 3 ? 0xdfe6ee : 0xd9b98a);
+  buildForest(z);
+  if (mainTree) scene.remove(mainTree);
+  newMainTree();
+  $('tname').textContent = L.tree;
+  if (!quiet) { showBanner(E.ZONES[z].name + '<small>Cây cứng hơn, nhiều gỗ hơn</small>'); chime(520); }
+}
+
+// ---------------- Chặt ----------------
+let autoFelled = 0, autoT = 0, hinted = false;
+const HIT_AT = new THREE.Vector3(), LEAF_AT = new THREE.Vector3(), NUM_AT = new THREE.Vector3();
+function afterHit(felled, byTap) {
+  const z = E.zoneOf(S);
+  if (z !== zone) setZone(z);
+  if (felled > 0) {
+    fellMain();
+    if (byTap) { thunk(.6, .3); if (felled > 1) floatText('+' + fmt(felled) + ' cây', 'tree', NUM_AT); }
+    else autoFelled += felled;
+  }
+  if (S.trees >= E.GOAL && !S.won) { S.won = true; save(); $('mWin').hidden = false; chime(440); }
+}
+function tap(e) {
+  e.preventDefault();
+  if (!hinted) { hinted = true; $('tapHint').remove(); }
+  const crit = Math.random() < E.critChance(S);
+  const d = E.tapDmg(S) * (crit ? 5 : 1);
+  const felled = E.hit(S, d);
+  HIT_AT.set(TREE_POS.x - .1, .9, TREE_POS.z + .2);
+  LEAF_AT.set(TREE_POS.x, 1.8, TREE_POS.z);
+  NUM_AT.set(TREE_POS.x - .2, 1.15, TREE_POS.z + .4);
+  const u = hero.userData; u.swing = u.swing < .5 ? .3 : 0;
+  shake = 1;
+  burst(HIT_AT, crit ? 6 : 3, 'chip'); burst(LEAF_AT, crit ? 6 : 3, 'leaf');
+  floatText((crit ? 'Chí mạng! ' : '') + fmt(d), crit ? 'crit' : '', NUM_AT);
+  thunk(crit ? .8 : 1 + Math.random() * .15);
+  afterHit(felled, true);
+}
+canvas.addEventListener(window.PointerEvent ? 'pointerdown' : 'touchstart', tap, { passive: false });
+
+// ---------------- Cửa hàng ----------------
+let tab = 'hand', qty = 1;
+const ICON = {
+  fist: '<svg viewBox="0 0 24 24"><path d="M6 10h11a3 3 0 0 1 0 6h-2v3H8a3 3 0 0 1-3-3v-4a2 2 0 0 1 1-2z" fill="#fff" stroke="#4a3826" stroke-width="2"/><path d="M9 10V7m3 3V6m3 4V7" stroke="#4a3826" stroke-width="2" stroke-linecap="round"/></svg>',
+  star: '<svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z" fill="#fff" stroke="#4a3826" stroke-width="2" stroke-linejoin="round"/></svg>',
+  axe: '<svg viewBox="0 0 24 24"><path d="M7 21L17 5" stroke="#4a3826" stroke-width="2.5" stroke-linecap="round"/><path d="M13 4c3-2 7 0 8 4l-6 2z" fill="#fff" stroke="#4a3826" stroke-width="2" stroke-linejoin="round"/></svg>',
+  lock: '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2" fill="#fff" stroke="#4a3826" stroke-width="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="#4a3826" stroke-width="2"/></svg>',
+  pal: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="#fff" stroke="#4a3826" stroke-width="2"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7z" fill="#fff" stroke="#4a3826" stroke-width="2" stroke-linejoin="round"/></svg>',
+};
+const TOOL_COL = ['#f1d3b0', '#b9bcc2', '#d3dbe2', '#e7b98a', '#f0a35c', '#f2cf55', '#9fe6f5'];
+const HELP_COL = ['#9fd07f', '#c99a74', '#e0b07a', '#f2cb5a', '#9fdcc2', '#c3d4ea'];
+const item = (id, ic, col, name, desc, label, cost, cls = '') =>
+  `<div class="it ${cls}"><div class="ic" style="--c:${col}">${ICON[ic]}</div><div class="tx"><b>${name}</b><span>${desc}</span></div>` +
+  (id ? `<button class="buy" data-a="${id}" data-c="${cost}">${label}<small>${fmt(cost)}</small></button>` : '') + '</div>';
+
+function bulk(i, n) { let c = 0, k = S.helpers[i]; for (let j = 0; j < n; j++) c += Math.round(E.HELPERS[i].cost * 1.15 ** (k + j)); return c; }
+function renderShop() {
+  let h = '';
+  if (tab === 'hand') {
+    const m = E.handMult(S);
+    h += item('hand', 'fist', '#f1d3b0', E.gloveName(S.hand) + ' · cấp ' + S.hand, `Sức tay ×${m.toFixed(1).replace('.', ',')} → ×${(m + .3).toFixed(1).replace('.', ',')}. Đổi găng mỗi 8 cấp`, 'Nâng', E.handCost(S));
+    h += S.crit >= E.CRIT_MAX
+      ? item(null, 'star', '#ffd96b', 'Đòn chí mạng · tối đa', `${Math.round(E.critChance(S) * 100)}% cơ hội gây ×5 sát thương`)
+      : item('crit', 'star', '#ffd96b', 'Đòn chí mạng · cấp ' + S.crit, `${Math.round(E.critChance(S) * 100)}% → ${Math.round((E.critChance(S) + .03) * 100)}% cơ hội gây ×5`, 'Nâng', E.critCost(S));
+  } else if (tab === 'tool') {
+    E.TOOLS.forEach((t, i) => {
+      if (i < S.tool) return;
+      if (i === S.tool) h += item(i ? 'tu' : 'tu', 'axe', TOOL_COL[i], t.name + ' · cấp ' + S.tl[i], `Mỗi nhát ${fmt(E.tapDmg(S))} · nâng cấp +35% sức dụng cụ`, 'Nâng', E.toolUpCost(S), 'cur');
+      else if (i === S.tool + 1) h += item('tb', 'axe', TOOL_COL[i], t.name, `Sức gốc ${fmt(t.dmg)}, gấp ${fmt(t.dmg / E.TOOLS[S.tool].dmg)} lần ${E.TOOLS[S.tool].name.toLowerCase()}`, 'Mua', t.cost);
+      else if (i === S.tool + 2) h += item(null, 'lock', '#d8ccb4', '???', 'Mua món trước để mở', '', 0, 'lock');
+    });
+  } else {
+    h += `<div id="qty">Mỗi lần thuê <button data-q="1" class="${qty === 1 ? 'on' : ''}">x1</button><button data-q="10" class="${qty === 10 ? 'on' : ''}">x10</button></div>`;
+    E.HELPERS.forEach((p, i) => {
+      if (i > 0 && S.helpers[i - 1] === 0 && S.helpers[i] === 0) { if (S.helpers[i - 1] === 0 && (i === 1 || S.helpers[i - 2] > 0)) h += item(null, 'lock', '#d8ccb4', '???', 'Thuê người phía trên để mở', '', 0, 'lock'); return; }
+      const n = S.helpers[i], each = p.dps * 2 ** Math.floor(n / 25), next = (Math.floor(n / 25) + 1) * 25;
+      h += item('h' + i, 'pal', HELP_COL[i], `${p.name} · ${n}`, `${fmt(each)} sát thương/giây mỗi con · đủ ${next} thì ×2`, 'Thuê', bulk(i, qty));
+    });
+  }
+  $('list').innerHTML = h;
+  refreshShop();
+}
+function refreshShop() {
+  document.querySelectorAll('.buy').forEach(b => { b.disabled = S.wood < +b.dataset.c; });
+}
+function buy(a) {
+  let cost;
+  if (a === 'hand') { cost = E.handCost(S); if (S.wood < cost) return; S.wood -= cost; S.hand++; updateGlove(); }
+  else if (a === 'crit') { cost = E.critCost(S); if (S.wood < cost || S.crit >= E.CRIT_MAX) return; S.wood -= cost; S.crit++; }
+  else if (a === 'tu') { cost = E.toolUpCost(S); if (S.wood < cost) return; S.wood -= cost; S.tl[S.tool]++; }
+  else if (a === 'tb') { const t = E.TOOLS[S.tool + 1]; if (!t || S.wood < t.cost) return; S.wood -= t.cost; S.tool++; setToolMesh(); showBanner(t.name + '<small>Dụng cụ mới!</small>'); chime(700); }
+  else if (a[0] === 'h') { const i = +a.slice(1); cost = bulk(i, qty); if (S.wood < cost) return; S.wood -= cost; S.helpers[i] += qty; syncHelpers(); }
+  thunk(1.6, .15);
+  renderShop(); hudNow(); save();
+}
+$('list').addEventListener('click', e => {
+  const q = e.target.closest('[data-q]'); if (q) { qty = +q.dataset.q; renderShop(); return; }
+  const b = e.target.closest('.buy'); if (b && !b.disabled) buy(b.dataset.a);
+});
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
+  tab = b.dataset.t; document.querySelectorAll('#tabs button').forEach(o => o.classList.toggle('on', o === b)); renderShop(); $('list').scrollTop = 0;
+});
+
+function setToolMesh() {
+  const h = hero.userData.holder; h.clear(); h.add(makeTool(S.tool)); hero.userData.tool = h.children[0];
+}
+function updateGlove() {
+  const t = Math.min(5, Math.floor(S.hand / 8));
+  hero.userData.glove.material = toon(GLOVE_COL[t], GLOVE_EM[t]);
+}
+
+// ---------------- Bảng thông số ----------------
+let lastShopRefresh = 0;
+function hudNow() {
+  $('trees').textContent = S.trees < 1e6 ? Math.floor(S.trees).toLocaleString('vi-VN') : fmt(S.trees);
+  $('pbar').style.width = Math.min(100, S.trees / E.GOAL * 100) + '%';
+  $('wood').textContent = fmt(S.wood);
+  $('zname').textContent = E.ZONES[zone].name;
+  const d = E.dps(S);
+  $('rate').textContent = fmt(E.tapDmg(S)) + ' / nhát' + (d > 0 ? ' · ' + fmt(d) + '/s' : '');
+  $('hbar').style.width = Math.max(0, S.cur / E.ZONES[zone].hp * 100) + '%';
+}
+
+// ---------------- Menu ----------------
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('.modal').hidden = true);
+$('menuBtn').onclick = () => { $('mMenu').hidden = false; resetArm = false; $('resetBtn').textContent = 'Chơi lại từ đầu'; };
+const sndLabel = () => $('sndBtn').textContent = 'Âm thanh: ' + (soundOn ? 'Bật' : 'Tắt');
+sndLabel();
+$('sndBtn').onclick = () => { soundOn = !soundOn; try { localStorage.setItem(KEY + '-snd', soundOn ? '1' : '0'); } catch (e) {} sndLabel(); };
+let resetArm = false;
+$('resetBtn').onclick = () => {
+  if (!resetArm) { resetArm = true; $('resetBtn').textContent = 'Chạm lần nữa để xoá hết'; return; }
+  S = E.fresh(); save();
+  helperObjs.forEach(o => o && scene.remove(o)); helperObjs.length = 0;
+  setToolMesh(); updateGlove(); setZone(0, true); renderShop(); hudNow();
+  $('mMenu').hidden = true;
+};
+
+// ---------------- Thời gian vắng mặt ----------------
+function catchUp(first) {
+  const away = Math.min(8 * 3600, (Date.now() - S.t) / 1000), d = E.dps(S);
+  S.t = Date.now();
+  if (away < 60 || d <= 0) return;
+  const t0 = S.trees, w0 = S.wood;
+  E.hit(S, d * away);
+  $('awayTx').textContent = `Trong ${fmtTime(away)} bạn đi vắng, người giúp đã chặt ${fmt(S.trees - t0)} cây và kiếm được ${fmt(S.wood - w0)} gỗ.`;
+  $('mAway').hidden = false;
+  if (!first) { setZone(E.zoneOf(S)); renderShop(); }
+  save();
+}
+
+// ---------------- Kích thước ----------------
+const stage = $('stage');
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  const dist = 8.2 / Math.min(1, camera.aspect * 1.3);
+  camera.position.set(-.6, 1.5 + dist * .17, dist);
+  camera.lookAt(CAM_LOOK);
+  camera.updateProjectionMatrix();
+}
+if (window.ResizeObserver) new ResizeObserver(resize).observe(stage);
+addEventListener('resize', resize);
+addEventListener('orientationchange', () => setTimeout(resize, 300));
+for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, e => e.preventDefault());
+
+// ---------------- Vòng lặp ----------------
+const ease = t => 1 - (1 - t) ** 3;
+let last = performance.now(), hudT = 0, time = 0;
+function frame(now) {
+  const dt = Math.min(.1, (now - last) / 1000); last = now; time += dt;
+  // người giúp tự chặt
+  const d = E.dps(S);
+  if (d > 0) {
+    const f = E.hit(S, d * dt);
+    afterHit(f, false);
+    autoT += dt;
+    if (autoT > .6) { if (autoFelled) floatText('+' + fmt(autoFelled) + ' cây', 'tree', tmpV.set(TREE_POS.x + .3, 1.6, TREE_POS.z), 10); autoFelled = 0; autoT = 0; }
+  }
+  // vung tay
+  const u = hero.userData;
+  if (u.swing < 1) u.swing = Math.min(1, u.swing + dt / .2);
+  const s = u.swing, IDLE = -.55, UP = -2.7, DOWN = -1.15;
+  u.armR.rotation.x = s < .3 ? IDLE + (UP - IDLE) * ease(s / .3) : s < .55 ? UP + (DOWN - UP) * ((s - .3) / .25) ** 2 : DOWN + (IDLE - DOWN) * ease((s - .55) / .45);
+  u.head.rotation.z = Math.sin(time * 2) * .04;
+  hero.position.y = Math.abs(Math.sin(time * 2.4)) * .015;
+  if (u.tool?.userData.spin) u.tool.userData.spin.rotation.y += dt * 12;
+  // cây chính
+  if (mainTree) {
+    if (grow < 1) { grow = Math.min(1, grow + dt / .35); const g = grow; mainTree.scale.setScalar(Math.max(.01, 1 + Math.sin(g * Math.PI) * .15 * (1 - g) - (1 - ease(g)))); }
+    shake = Math.max(0, shake - dt * 4);
+    mainTree.rotation.z = Math.sin(time * 45) * .05 * shake;
+  }
+  for (let i = falling.length - 1; i >= 0; i--) {
+    const f = falling[i]; f.userData.t += dt;
+    const t = f.userData.t;
+    f.rotation.x = f.userData.dir * Math.min(Math.PI / 2, (t / .55) ** 2 * Math.PI / 2) * .9;
+    f.position.z = TREE_POS.z - Math.sin(f.rotation.x) * .2;
+    if (t > .55 && !f.userData.boom) { f.userData.boom = true; thunk(.45, .35); burst(tmpV.set(TREE_POS.x, .2, TREE_POS.z + f.userData.dir * -1.2), 8, 'leaf'); }
+    if (t > .8) { f.position.y -= dt * 3; f.scale.multiplyScalar(1 - dt * 3); }
+    if (t > 1.3) { scene.remove(f); falling.splice(i, 1); }
+  }
+  // người giúp
+  helperObjs.forEach((o, i) => {
+    if (!o) return;
+    const ph = time * (2.2 + i * .3) + o.userData.ph;
+    if (o.userData.arm) {
+      const sw = (Math.sin(ph * 2) + 1) / 2;
+      if (o.userData.az) o.userData.arm.rotation.z = -.3 - sw * .9;
+      else o.userData.arm.rotation.x = -.6 - sw * 1.8;
+      if (workTrees[i]) workTrees[i].rotation.z = Math.max(0, Math.sin(ph * 2 - 1)) * .03;
+      o.position.y = Math.abs(Math.sin(ph * 2)) * .03;
+    }
+    if (o.userData.fly) {
+      const seg = o.userData.seg;
+      seg.forEach((m, k) => { const a = time * .6 - k * .17; m.position.set(Math.cos(a) * 6 + 1, 5.5 + Math.sin(a * 3) * .5, Math.sin(a) * 3.5 - 6); });
+    }
+    if (o.userData.hover) { o.position.y = 5.2 + Math.sin(time * 1.5) * .2; o.rotation.y += dt * .6; o.userData.beam.material.opacity = .25 + Math.sin(time * 6) * .1; }
+  });
+  // hạt
+  for (const m of parts) {
+    if (!m.visible) continue;
+    const v = m.userData.v;
+    m.userData.life -= dt;
+    if (m.userData.kind === 'leaf') { v.y -= 2.2 * dt; v.multiplyScalar(1 - dt * 1.8); m.position.x += Math.sin(time * 5 + m.id) * dt * .4; }
+    else v.y -= 9 * dt;
+    m.position.addScaledVector(v, dt);
+    if (m.position.y < .02) { m.position.y = .02; v.set(0, 0, 0); }
+    m.rotation.x += m.userData.spin * dt; m.rotation.y += m.userData.spin * dt * .7;
+    if (m.userData.life <= 0) m.visible = false;
+  }
+  // mây trôi
+  for (const c of clouds) { c.position.x += c.userData.v * dt; if (c.position.x > 60) c.position.x = -60; }
+  camera.position.x = -.6 + Math.sin(time * .3) * .08;
+  camera.lookAt(CAM_LOOK);
+  renderer.render(scene, camera);
+  hudT += dt;
+  if (hudT > .1) { hudT = 0; hudNow(); }
+  if (now - lastShopRefresh > 250) { lastShopRefresh = now; refreshShop(); }
+  requestAnimationFrame(frame);
+}
+
+// ---------------- Bắt đầu ----------------
+catchUp(true);
+setZone(E.zoneOf(S), true);
+setToolMesh(); updateGlove(); syncHelpers();
+renderShop(); resize(); hudNow();
+if (S.trees > 0) { hinted = true; $('tapHint').remove(); }
+$('load').remove();
+requestAnimationFrame(frame);

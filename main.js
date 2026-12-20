@@ -9,7 +9,10 @@ let S = load();
 function load() {
   try {
     const d = JSON.parse(localStorage.getItem(KEY));
-    if (d && Array.isArray(d.tl)) return Object.assign(E.fresh(), d);
+    if (d && Array.isArray(d.tl)) {
+      if (d.won && d.won1 === undefined) { d.won1 = true; d.won = false; } // bản cũ: "won" là mốc 1 triệu
+      return E.upgrade(Object.assign(E.fresh(), d));
+    }
   } catch (e) {}
   return E.fresh();
 }
@@ -89,6 +92,7 @@ const G = {
   tcyl: new THREE.CylinderGeometry(.7, 1, 1, 16),
   box: new THREE.BoxGeometry(1, 1, 1),
   torus: new THREE.TorusGeometry(1, .28, 10, 24),
+  oct: new THREE.OctahedronGeometry(1),
 };
 // tạo một khối: hình, màu, vị trí, kích thước, có viền đen hay không
 function part(geo, color, pos, scl, opt = {}) {
@@ -179,9 +183,19 @@ const LOOK = [
   { ground: 0x93c66b, sky: [0x5fa9e2, 0xcde7f0, 0xfbe6c2], fog: 0xe3ecd6, tree: 'Cây sồi', leaf: 0x6fb04f },
   { ground: 0x7fb466, sky: [0x5596d0, 0xc2deea, 0xf1e4cc], fog: 0xd6e4d4, tree: 'Cây thông', leaf: 0x3f8a5a },
   { ground: 0xa4cf70, sky: [0x6cbad6, 0xd6eedf, 0xfff0c6], fog: 0xe2efd5, tree: 'Cây tre', leaf: 0x86c04a },
-  { ground: 0xeef3f6, sky: [0x86acd6, 0xdce7f2, 0xf6eee4], fog: 0xe6edf3, tree: 'Thông tuyết', leaf: 0xffffff },
+  { ground: 0xeef3f6, sky: [0x86acd6, 0xdce7f2, 0xf6eee4], fog: 0xe6edf3, tree: 'Thông tuyết', leaf: 0xffffff, path: 0xdfe6ee },
   { ground: 0x9cc28c, sky: [0x6a5fb5, 0xc8a6d8, 0xffd1bd], fog: 0xd8c4de, tree: 'Cây phép', leaf: 0xf3a9cc },
+  { ground: 0xcfe6b8, sky: [0x7ab8f5, 0xe6f0ff, 0xfff0f5], fog: 0xeef2fb, tree: 'Cây mây', leaf: 0xffffff, path: 0xf2ead8 },
+  { ground: 0x5e4a44, sky: [0x5a2a3a, 0xd9664a, 0xffb36b], fog: 0x8a5a4a, tree: 'Cây lửa', leaf: 0xff8a3a, path: 0x7a5a4a },
+  { ground: 0xd6eef2, sky: [0x5ab8d8, 0xcff0f5, 0xf0f8ff], fog: 0xdff0f5, tree: 'Cây pha lê', leaf: 0x9ff0ff, path: 0xeef6f8 },
+  { ground: 0x34406a, sky: [0x0f1640, 0x3a3a8a, 0x8a6ab8], fog: 0x3a3a6a, tree: 'Cây sao', leaf: 0xbfe8ff, path: 0x4a4a7a },
 ];
+const ROUND = {
+  4: { t: 0x6b4a7a, c: [0xf3a9cc, 0xc9a5f0, 0xffc7dc], orb: 0xfff3b0 },
+  5: { t: 0xb79a8a, c: [0xffffff, 0xfde8f0, 0xeaf2ff] },
+  6: { t: 0x3a2a26, c: [0xff8a3a, 0xe0562f, 0xffb347], em: 0x3a1000, orb: 0xffe08a },
+  8: { t: 0x3a2f5a, c: [0x3b4ea8, 0x5a4ad8, 0x2f6ab8], em: 0x10183a, orb: 0xdff4ff },
+};
 
 function makeTree(z, s = 1, rnd = Math.random) {
   const g = new THREE.Group();
@@ -206,19 +220,24 @@ function makeTree(z, s = 1, rnd = Math.random) {
       for (let k = 1; k < 4; k++) g.add(part('cyl', 0x6f9c38, [x * s, h * k / 4 * s, zz * s], [.068 * s, .03 * s, .068 * s]));
       g.add(part('sphere', 0x6aa83f, [x * s * 1.6, h * s, zz * s * 1.6], [.32 * s, .14 * s, .32 * s], { line: ln }));
     }
+  } else if (z === 7) {
+    g.add(part('sphere', 0x9aa8b8, [0, .1 * s, 0], [.45 * s, .25 * s, .45 * s], { line: ln, shadow: sh }));
+    [[0, 1.1, 0, .32, 1.1, 0x8fe8ff], [.3, .75, .1, .2, .7, 0xc9a5f0], [-.28, .8, -.05, .22, .75, 0x9ff0ff], [.05, .6, .3, .16, .5, 0xffc7f0]]
+      .forEach(([x, y, zz, r, h, c]) => g.add(part('oct', c, [x * s, y * s, zz * s], [r * s, h * s, r * s], { line: ln, shadow: sh, em: 0x103a48 })));
   } else {
-    g.add(trunk(0x6b4a7a));
-    const pinks = [0xf3a9cc, 0xc9a5f0, 0xffc7dc];
+    const P = ROUND[z];
+    g.add(trunk(P.t));
     [[0, 1.55, 0, .7], [.45, 1.3, .15, .48], [-.45, 1.38, -.05, .5], [.05, 1.95, .05, .48]]
-      .forEach(([x, y, zz, r], i) => g.add(part('sphere', pinks[i % 3], [x * s, y * s, zz * s], r * s, { line: ln, shadow: sh })));
-    for (let i = 0; i < 5; i++) g.add(part('sphere', 0, [(rnd() - .5) * 1.4 * s, (1.2 + rnd()) * s, (rnd() - .5) * 1.2 * s], .06 * s, { mat: new THREE.MeshBasicMaterial({ color: 0xfff3b0 }) }));
+      .forEach(([x, y, zz, r], i) => g.add(part('sphere', P.c[i % 3], [x * s, y * s, zz * s], r * s, { line: ln, shadow: sh, em: P.em })));
+    if (P.orb) for (let i = 0; i < 5; i++) g.add(part('sphere', 0, [(rnd() - .5) * 1.4 * s, (1.2 + rnd()) * s, (rnd() - .5) * 1.2 * s], .06 * s, { mat: new THREE.MeshBasicMaterial({ color: P.orb }) }));
   }
   return g;
 }
 
 // rừng nền (dựng lại khi sang vùng mới)
 let bgForest = group(); scene.add(bgForest);
-const WORK = [[-2.4, -1.9], [3.6, -1.7], [-4.2, -4.2], [5, -4.4]]; // chỗ đứng của người giúp
+const WORK = [[-2.4, -1.9], [3.6, -1.7], [-4.2, -4.2], [5, -4.4], [-1.2, -3.6], [2.3, -4.2]]; // chỗ đứng của người giúp
+const SLOT = { 0: 0, 1: 1, 2: 2, 3: 3, 6: 4, 7: 5 };
 const workTrees = [];
 function seeded(n) { let s = n * 9301 + 49297; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
 function buildForest(z) {
@@ -264,6 +283,16 @@ function makeHat(t, hc) {
   return h;
 }
 const auraGeo = new THREE.ConeGeometry(1, 1, 14, 1, true);
+function makeAcc(t, hair) {
+  const g = new THREE.Group(), L = .04;
+  if (t === 'ears') g.add(part('cone', hair, [-.22, .36, 0], [.1, .24, .07], { rot: [0, 0, .35], line: L }), part('cone', hair, [.22, .36, 0], [.1, .24, .07], { rot: [0, 0, -.35], line: L }));
+  else if (t === 'bow') g.add(part('sphere', 0xff6fa5, [.22, .3, -.05], [.1, .07, .05], { rot: [0, 0, .5], line: L }), part('sphere', 0xff6fa5, [.34, .22, -.05], [.1, .07, .05], { rot: [0, 0, .5], line: L }));
+  else if (t === 'horns') g.add(part('cone', 0xffe7a8, [-.18, .4, 0], [.05, .2, .05], { rot: [0, 0, .4], line: L }), part('cone', 0xffe7a8, [.18, .4, 0], [.05, .2, .05], { rot: [0, 0, -.4], line: L }));
+  else if (t === 'halo') g.add(part('torus', 0xffd84a, [0, .52, 0], [.2, .2, .2], { rot: [Math.PI / 2, 0, 0], em: 0x806010 }));
+  else if (t === 'leaf') g.add(part('sphere', 0x5fd38d, [.05, .43, 0], [.1, .04, .18], { rot: [0, 0, .4], line: L }));
+  else if (t === 'star') g.add(part('oct', 0xffd84a, [.28, .3, .05], .08, { em: 0x806010, line: L }));
+  return g;
+}
 function makeChar(opt = {}) {
   const c = new THREE.Group();
   const shirt = opt.shirt ?? 0x4f7db3, pants = opt.pants ?? 0x5a4030, line = .06;
@@ -278,9 +307,12 @@ function makeChar(opt = {}) {
   const head = group();
   head.position.y = 1.12;
   head.add(part('sphere', 0xffe0c4, [0, 0, 0], .36, { line: .04, shadow: true }));
-  head.add(part('sphere', 0x3b2a22, [0, .06, -.04], [.38, .34, .37]));
-  head.add(part('sphere', 0x3b2a22, [-.18, .14, .22], [.14, .1, .1]));
-  head.add(part('sphere', 0x3b2a22, [.12, .16, .25], [.16, .09, .09]));
+  const hair = opt.hair ?? 0x3b2a22;
+  head.add(part('sphere', hair, [0, .06, -.04], [.38, .34, .37]));
+  head.add(part('sphere', hair, [-.18, .14, .22], [.14, .1, .1]));
+  head.add(part('sphere', hair, [.12, .16, .25], [.16, .09, .09]));
+  if (opt.long) head.add(part('sphere', hair, [0, -.2, -.12], [.34, .36, .26]));
+  if (opt.acc) head.add(makeAcc(opt.acc, hair));
   for (const x of [-.13, .13]) {
     head.add(part('sphere', 0x2a1d16, [x, -.03, .32], [.055, .08, .03]));
     head.add(part('sphere', 0xffffff, [x + .02, 0, .345], .018));
@@ -288,6 +320,7 @@ function makeChar(opt = {}) {
   }
   head.add(part('sphere', 0x9c4a3a, [0, -.15, .33], [.04, .015, .02]));
   const hat = makeHat(opt.hat || 'straw', opt.hc); head.add(hat);
+  if (opt.eye) head.children.filter(m => m.scale.x === .055).forEach(m => m.material = toon(opt.eye));
   // tóc dựng đứng khi hoá Siêu
   const spikeMat = new THREE.MeshToonMaterial({ color: 0xffd84a, gradientMap: grad, emissive: 0x5a4000 });
   const spikes = group();
@@ -446,14 +479,31 @@ function makeShip() {
 const HELPER_MAKERS = [
   () => { const c = makeChar({ shirt: 0x5f9e46 }); c.userData.holder.add(makeTool(1)); c.scale.setScalar(.85); c.userData.arm = c.userData.armR; return c; },
   makeBear, makeRobot, makeDigger, makeDragon, makeShip,
+  () => { const c = makeChar({ shirt: 0x6b4fa8, pants: 0x4a3780, hat: 'wizard', hc: 0x3f6b3a, hair: 0xe8e8e8, long: true }); c.userData.holder.add(part('cyl', 0x8a5a3b, [0, -.3, 0], [.03, .8, .03], { line: .04 }), part('sphere', 0x9ff0ff, [0, -.72, 0], .08, { em: 0x2a8fa8 })); c.scale.setScalar(.95); c.userData.arm = c.userData.armR; return c; },
+  () => {
+    const g = new THREE.Group(), c = 0x9a9488, L = .05;
+    g.add(part('sphere', c, [0, .7, 0], [.55, .6, .45], { line: L, shadow: true }), part('sphere', 0x6f9a52, [0, 1.15, -.05], [.4, .12, .35]));
+    g.add(part('sphere', c, [0, 1.35, .05], .3, { line: L }), part('sphere', 0x9ff0ff, [-.1, 1.38, .3], .05, { em: 0x2a8fa8 }), part('sphere', 0x9ff0ff, [.1, 1.38, .3], .05, { em: 0x2a8fa8 }));
+    g.add(part('sphere', c, [-.25, .15, 0], [.18, .2, .18], { line: L }), part('sphere', c, [.25, .15, 0], [.18, .2, .18], { line: L }));
+    const arm = group(part('sphere', c, [0, -.25, 0], [.16, .3, .16], { line: L }), part('sphere', c, [0, -.55, 0], .2, { line: L }));
+    arm.position.set(.55, .95, 0); g.add(arm); g.userData.arm = arm; g.scale.setScalar(1.3);
+    return g;
+  },
+  () => {
+    const g = new THREE.Group();
+    [[0, 0, 0], [-1.6, -.3, .6], [1.6, -.3, .6]].forEach(([x, y, z], k) => { const sh = makeShip(); sh.scale.setScalar(k ? .45 : .6); sh.position.set(x, y, z); g.add(sh); if (!k) g.userData.beam = sh.userData.beam; });
+    g.userData.hover = true; g.userData.base = 6.6;
+    return g;
+  },
 ];
 const helperObjs = [];
 function syncHelpers() {
   E.HELPERS.forEach((_, i) => {
     if (S.helpers[i] > 0 && !helperObjs[i]) {
       const o = HELPER_MAKERS[i]();
-      if (i < 4) { const [x, z] = WORK[i]; o.position.set(x, 0, z); o.rotation.y = Math.PI / 2; }
+      if (SLOT[i] !== undefined) { const [x, z] = WORK[SLOT[i]]; o.position.set(x, 0, z); o.rotation.y = Math.PI / 2; }
       else if (i === 5) o.position.set(-2.5, 5.2, -7);
+      else if (i === 8) o.position.set(3, 6.6, -10);
       o.userData.ph = Math.random() * 6;
       helperObjs[i] = o; scene.add(o);
     }
@@ -508,7 +558,8 @@ function setZone(z, quiet) {
   groundMat.color.set(L.ground);
   skyU.top.value.set(L.sky[0]); skyU.mid.value.set(L.sky[1]); skyU.bot.value.set(L.sky[2]);
   scene.fog.color.set(L.fog);
-  path.material = toon(z === 3 ? 0xdfe6ee : 0xd9b98a);
+  path.material = toon(L.path ?? 0xd9b98a);
+  hemi.intensity = z === 8 ? 1.1 : 1.6; sun.intensity = z === 8 ? 1.4 : 2.4;
   buildForest(z);
   if (mainTree) scene.remove(mainTree);
   newMainTree();
@@ -527,14 +578,16 @@ function afterHit(felled, byTap) {
     if (byTap) { thunk(.6, .3); if (felled > 1) floatText('+' + fmt(felled) + ' cây', 'tree', NUM_AT); }
     else autoFelled += felled;
   }
-  if (S.trees >= E.GOAL && !S.won) { S.won = true; save(); $('mWin').hidden = false; chime(440); }
+  syncKing();
+  if (S.trees >= E.MILESTONE && !S.won1) { S.won1 = true; save(); winModal('Một triệu cây!', 'Mốc đầu tiên đã xong. Còn 99 triệu cây nữa mới phá đảo, những khu rừng mới đang chờ phía trước.'); }
+  if (S.trees >= E.GOAL && !S.won) { S.won = true; save(); winModal('Phá đảo!', 'Bạn đã chặt sạch 100 triệu cây và hạ ' + fmt(S.kings) + ' Vua Cây. Huyền thoại tiều phu là bạn. Cứ chặt tiếp nếu còn sức.'); }
 }
 HIT_AT.set(TREE_POS.x - .1, .9, TREE_POS.z + .2);
 LEAF_AT.set(TREE_POS.x, 1.8, TREE_POS.z);
 NUM_AT.set(TREE_POS.x - .2, 1.15, TREE_POS.z + .4);
 let superT = 0, autoAcc = 0, camShake = 0;
 const buffs = { dmg: 0, wood: 0 };
-const MUL = () => E.skinMult(S) * (superT > 0 ? E.SUPER[S.ss - 1].mult : 1) * (buffs.dmg > 0 ? 3 : 1);
+const MUL = () => (superT > 0 ? E.SUPER[S.ss - 1].mult : 1) * (buffs.dmg > 0 ? 3 : 1);
 function damage(d) {
   if (boss) { boss.hp -= d; if (boss.hp <= 0) winBoss(); return 0; }
   return E.hit(S, d);
@@ -585,7 +638,7 @@ const EVENTS = [
   { w: 25, f: () => { chest = makeChest(); chest.position.set(-1.6, 7, 1.4); chest.rotation.y = .5; chest.userData.t = 0; scene.add(chest); showBanner('Rương báu rơi!<small>Chạm vào rương để mở</small>'); } },
   { w: 15, f: () => { buffs.dmg = 20; showBanner('Gió thần!<small>Sát thương ×3 trong 20 giây</small>'); chime(800); } },
   { w: 15, f: () => { buffs.wood = 30; showBanner('Mưa gỗ!<small>Gỗ ×2 trong 30 giây</small>'); chime(600); } },
-  { w: 15, f: startBoss },
+  { w: 15, f: () => S.boss > 0 ? null : startBoss() },
 ];
 function pickEvent() {
   let r = Math.random() * EVENTS.reduce((a, e) => a + e.w, 0);
@@ -603,7 +656,7 @@ function startBoss() {
 }
 function endBoss() { scene.remove(boss.tree); boss = null; if (mainTree) mainTree.visible = true; }
 function winBoss() {
-  const z = E.ZONES[zone], g = 10 + zone * 6, w = Math.max(z.wood * 300, income() * 40);
+  const z = E.ZONES[zone], g = Math.round((10 + zone * 4) * E.goldMult(S)), w = Math.max(z.wood * 300, income() * 40);
   S.gold += g; S.wood += w;
   const f = boss.tree; f.userData.t = 0; f.userData.dir = 1; falling.push(f);
   boss = null; if (mainTree) mainTree.visible = true;
@@ -621,21 +674,21 @@ function tapEvent(x, y) {
   return false;
 }
 function catchSquirrel() {
-  const g = 2 + zone * 2 + Math.floor(Math.random() * 3), w = Math.max(20, income() * 25);
+  const g = Math.round((2 + zone * 2 + Math.floor(Math.random() * 3)) * E.goldMult(S)), w = Math.max(20, income() * 25);
   S.gold += g; S.wood += w;
   const at = squirrel.position.clone(); at.y = .8;
   floatText('+' + fmt(w) + ' gỗ, +' + g + ' vàng', 'crit', at, 0);
   burst(at, 12, 'gold'); scene.remove(squirrel); squirrel = null; chime(1100);
 }
 function openChest() {
-  const g = 5 + zone * 4 + Math.floor(Math.random() * 5);
+  const g = Math.round((5 + zone * 3 + Math.floor(Math.random() * 5)) * E.goldMult(S));
   S.gold += g; chest.userData.open = true;
   const at = chest.position.clone(); at.y = 1;
   floatText('+' + g + ' vàng', 'crit', at, 0);
   burst(at, 16, 'gold'); chime(1200);
 }
 function updateEvents(dt) {
-  if (!squirrel && !chest && !boss) { evT -= dt; if (evT <= 0) { evT = 40 + Math.random() * 40; pickEvent(); } }
+  if (!squirrel && !chest && !boss && !king) { evT -= dt; if (evT <= 0) { evT = 40 + Math.random() * 40; pickEvent(); } }
   if (squirrel) {
     const u = squirrel.userData; u.t += dt;
     squirrel.position.x = -5 + u.t * 1.5; squirrel.position.y = Math.abs(Math.sin(u.t * 9)) * .25;
@@ -675,6 +728,100 @@ function goSuper() {
 }
 $('superBtn').addEventListener('click', goSuper);
 
+// ---------------- Vua Cây (mỗi 10.000 cây) ----------------
+let king = null;
+function makeKing() {
+  const t = makeTree(zone, 2.3);
+  const f = group(), L = .05;
+  f.add(part('sphere', 0xffffff, [-.14, 0, 0], [.1, .12, .05], { line: L }), part('sphere', 0xffffff, [.14, 0, 0], [.1, .12, .05], { line: L }));
+  f.add(part('sphere', 0xd92b2b, [-.13, -.02, .04], .05, { em: 0x600000 }), part('sphere', 0xd92b2b, [.13, -.02, .04], .05, { em: 0x600000 }));
+  f.add(part('box', 0x2a1d16, [-.15, .14, .02], [.17, .04, .03], { rot: [0, 0, -.45] }), part('box', 0x2a1d16, [.15, .14, .02], [.17, .04, .03], { rot: [0, 0, .45] }));
+  f.add(part('sphere', 0x2a1d16, [0, -.24, .01], [.12, .05, .03]));
+  f.position.set(0, 1.25, .36); t.add(f);
+  const cr = group(part('cyl', 0xffd84a, [0, 0, 0], [.35, .18, .35], { line: .04, em: 0x5a4000 }));
+  for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283; cr.add(part('cone', 0xffd84a, [Math.cos(a) * .31, .2, Math.sin(a) * .31], [.07, .22, .07], { em: 0x5a4000 })); }
+  cr.position.y = 5.6; t.add(cr);
+  t.rotation.y = -.22;
+  return t;
+}
+function syncKing() {
+  if (S.boss > 0 && !king) {
+    king = makeKing(); king.position.copy(TREE_POS); king.position.x += .45; king.scale.setScalar(.01); king.userData.g = 0; scene.add(king);
+    if (mainTree) mainTree.visible = false;
+    showBanner('Vua Cây #' + (S.kings + 1) + '!<small>Hạ nó mới chặt tiếp được</small>'); camShake = .4; chime(330);
+  } else if (S.boss <= 0 && king) {
+    const f = king; f.userData.t = 0; f.userData.dir = 1; falling.push(f); king = null;
+    if (mainTree) mainTree.visible = true;
+    const r = E.bossReward(S);
+    burst(tmpV.set(TREE_POS.x, 1.2, TREE_POS.z + .5), 18, 'gold');
+    showBanner('Hạ Vua Cây!<small>+' + fmt(r.wood) + ' gỗ, +' + fmt(r.gold) + ' vàng</small>'); chime(880);
+  }
+}
+function winModal(t, p) { $('winT').textContent = t; $('winP').textContent = p; $('mWin').hidden = false; chime(440); }
+
+// ---------------- Gacha bạn đồng hành ----------------
+const RAR = ['N', 'R', 'SR', 'SSR', 'UR'];
+const CHAR_LOOK = [
+  { hair: 0x7fcf6a, eye: 0x3a7a3a, shirt: 0xfff1a8, acc: 'leaf' },
+  { hair: 0x8a5a3b, eye: 0x5a3a2a, shirt: 0xe07a3a },
+  { hair: 0xf4f4f4, eye: 0xff6fa5, shirt: 0xffc4dc, acc: 'ears', long: true },
+  { hair: 0x9fd8ff, eye: 0x3a7ac8, shirt: 0xe8f4ff, acc: 'bow', long: true },
+  { hair: 0xc98a4a, eye: 0x5a3a1a, shirt: 0xffd36b, acc: 'ears' },
+  { hair: 0xff7a3a, eye: 0xffb03a, shirt: 0xd9463b, acc: 'ears', long: true },
+  { hair: 0xffe27a, eye: 0x3aa0ff, shirt: 0x4f7db3, tool: 6 },
+  { hair: 0xff8fc0, eye: 0x7a4ad8, shirt: 0x5a6a7a, acc: 'star', long: true, tool: 4 },
+  { hair: 0xdff4ff, eye: 0x5ac8ff, shirt: 0x8fd0f2, acc: 'bow', long: true },
+  { hair: 0x5a4ad8, eye: 0xffd84a, shirt: 0x2f2a4a, acc: 'horns', tool: 8 },
+  { hair: 0x3aa86a, eye: 0xffd84a, shirt: 0xf2f2e0, acc: 'halo', long: true, tool: 7 },
+  { hair: 0x2a2a6a, eye: 0xb07aff, shirt: 0x1a1a4a, acc: 'halo', long: true, tool: 10 },
+];
+const TYPE_TX = { tap: 'sát thương chặt', dps: 'sức người giúp', wood: 'gỗ nhận được', gold: 'vàng nhận được', crit: 'tỉ lệ chí mạng', all: 'mọi sát thương' };
+const bonusTx = (c, st) => '+' + Math.round(c.v * E.starMult(st || 1) * 100) + '% ' + TYPE_TX[c.type];
+function portrait(i, cls = '') {
+  const L = CHAR_LOOK[i], H = hex(L.hair), Y = hex(L.eye), C = hex(L.shirt), K = '#3b2f5e';
+  const acc = {
+    ears: `<path d="M13 24L11 5l15 11zM51 24l2-19-15 11z" fill="${H}" stroke="${K}" stroke-width="2" stroke-linejoin="round"/>`,
+    bow: `<path d="M42 12l11-7v15zM42 12l-9-7v13z" fill="#ff6fa5" stroke="${K}" stroke-width="2" stroke-linejoin="round"/>`,
+    horns: `<path d="M19 15l-5-13 10 8zM45 15l5-13-10 8z" fill="#ffe7a8" stroke="${K}" stroke-width="2" stroke-linejoin="round"/>`,
+    halo: `<ellipse cx="32" cy="6" rx="14" ry="4" fill="none" stroke="#ffd84a" stroke-width="3"/>`,
+    leaf: `<path d="M33 10c-1-8 9-10 11-5-5 0-7 3-11 5z" fill="#5fd38d" stroke="${K}" stroke-width="2"/>`,
+    star: `<path d="M49 8l2 4.5 5 .6-3.7 3.4 1 4.9-4.3-2.5-4.3 2.5 1-4.9-3.7-3.4 5-.6z" fill="#ffd84a" stroke="${K}" stroke-width="1.5" stroke-linejoin="round"/>`,
+  }[L.acc] || '';
+  return `<svg class="pt ${cls}" viewBox="0 0 64 64" aria-hidden="true">` +
+    (L.long ? `<path d="M12 30c-2 18 2 30 8 32h24c6-2 10-14 8-32z" fill="${H}" stroke="${K}" stroke-width="2"/>` : '') +
+    `<path d="M10 64c2-11 10-15 22-15s20 4 22 15z" fill="${C}" stroke="${K}" stroke-width="2"/>` +
+    `<ellipse cx="32" cy="33" rx="17" ry="17.5" fill="#ffe6d2" stroke="${K}" stroke-width="2"/>` +
+    `<path d="M14 33c0-15 8-21 18-21s18 6 18 21c-3-5-7-8-9-11-3 5-9 7-15 6-4 1-9 2-12 5z" fill="${H}" stroke="${K}" stroke-width="2" stroke-linejoin="round"/>` +
+    `<ellipse cx="25" cy="37" rx="4.2" ry="5.8" fill="${Y}" stroke="${K}" stroke-width="1.6"/><ellipse cx="39" cy="37" rx="4.2" ry="5.8" fill="${Y}" stroke="${K}" stroke-width="1.6"/>` +
+    `<circle cx="26.4" cy="35" r="1.8" fill="#fff"/><circle cx="40.4" cy="35" r="1.8" fill="#fff"/><circle cx="24" cy="39.5" r=".9" fill="#fff"/><circle cx="38" cy="39.5" r=".9" fill="#fff"/>` +
+    `<ellipse cx="20.5" cy="43" rx="3" ry="1.5" fill="#ff9ab8" opacity=".75"/><ellipse cx="43.5" cy="43" rx="3" ry="1.5" fill="#ff9ab8" opacity=".75"/>` +
+    `<path d="M29.5 45q2.5 2.2 5 0" fill="none" stroke="${K}" stroke-width="1.6" stroke-linecap="round"/>` + acc + '</svg>';
+}
+let comp = null;
+function buildComp() {
+  if (comp) { scene.remove(comp); comp = null; }
+  if (S.comp < 0 || !S.chars[S.comp]) return;
+  const L = CHAR_LOOK[S.comp];
+  comp = makeChar({ shirt: L.shirt, pants: 0x3b2f5e, scarf: L.eye, hat: 'none', hair: L.hair, eye: L.eye, acc: L.acc, long: L.long });
+  comp.userData.holder.add(makeTool(L.tool ?? 2));
+  comp.scale.setScalar(.9);
+  comp.position.set(-.5, 0, .9);
+  comp.rotation.y = Math.atan2(TREE_POS.x - comp.position.x, TREE_POS.z - comp.position.z) - .55;
+  scene.add(comp);
+}
+function showPulls(res) {
+  const best = Math.max(...res.map(r => RAR.indexOf(E.CHARS[r.i].r)));
+  const m = $('mGacha'); m.dataset.r = RAR[best];
+  $('gCards').className = res.length > 1 ? 'ten' : 'one';
+  $('gCards').innerHTML = res.map((r, k) => {
+    const c = E.CHARS[r.i];
+    return `<div class="gc r-${c.r}" style="animation-delay:${k * .12}s">${portrait(r.i)}<i>${c.r}</i><b>${c.name}</b><span>${r.isNew ? 'MỚI!' : r.refund ? '+' + r.refund + ' vàng' : '★'.repeat(r.star)}</span></div>`;
+  }).join('');
+  m.hidden = false;
+  res.forEach((r, k) => setTimeout(() => chime(480 + RAR.indexOf(E.CHARS[r.i].r) * 140), 300 + k * 120));
+  if (best >= 3) { camShake = .3; setTimeout(powerUp, 200); }
+}
+
 // ---------------- Cửa hàng ----------------
 let tab = 'hand', qty = 1;
 const ICON = {
@@ -686,8 +833,8 @@ const ICON = {
   lock: '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2" fill="#fff" stroke="#4a3826" stroke-width="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="#4a3826" stroke-width="2"/></svg>',
   pal: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="#fff" stroke="#4a3826" stroke-width="2"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7z" fill="#fff" stroke="#4a3826" stroke-width="2" stroke-linejoin="round"/></svg>',
 };
-const TOOL_COL = ['#f1d3b0', '#b9bcc2', '#d3dbe2', '#e7b98a', '#f0a35c', '#f2cf55', '#9fe6f5'];
-const HELP_COL = ['#9fd07f', '#c99a74', '#e0b07a', '#f2cb5a', '#9fdcc2', '#c3d4ea'];
+const TOOL_COL = ['#f1d3b0', '#b9bcc2', '#d3dbe2', '#e7b98a', '#f0a35c', '#f2cf55', '#9fe6f5', '#d8e4ff', '#ffe27a', '#c9a5f0', '#ff9ad0'];
+const HELP_COL = ['#9fd07f', '#c99a74', '#e0b07a', '#f2cb5a', '#9fdcc2', '#c3d4ea', '#b9e39a', '#b8b0a8', '#a8b4ff'];
 const item = (id, ic, col, name, desc, label, cost, cls = '', gold = false) =>
   `<div class="it ${cls}"><div class="ic" style="--c:${col}">${ICON[ic]}</div><div class="tx"><b>${name}</b><span>${desc}</span></div>` +
   (id ? `<button class="buy${gold ? ' gold' : ''}" data-a="${id}" ${gold ? 'data-g' : 'data-c'}="${cost}">${label}${cost ? `<small>${fmt(cost)}${gold ? ' vàng' : ''}</small>` : ''}</button>` : '') + '</div>';
@@ -709,7 +856,9 @@ function renderShop() {
   } else if (tab === 'tool') {
     E.TOOLS.forEach((t, i) => {
       if (i < S.tool) return;
-      if (i === S.tool) h += item(i ? 'tu' : 'tu', 'axe', TOOL_COL[i], t.name + ' · cấp ' + S.tl[i], `Mỗi nhát ${fmt(E.tapDmg(S))} · nâng cấp +35% sức dụng cụ`, 'Nâng', E.toolUpCost(S), 'cur');
+      if (i === S.tool) h += S.tl[i] >= E.TOOL_MAX
+        ? item(null, 'axe', TOOL_COL[i], t.name + ' · cấp tối đa', `Mỗi nhát ${fmt(E.tapDmg(S))} · mua dụng cụ mới để mạnh hơn`, '', 0, 'cur')
+        : item('tu', 'axe', TOOL_COL[i], t.name + ' · cấp ' + S.tl[i] + '/' + E.TOOL_MAX, `Mỗi nhát ${fmt(E.tapDmg(S))} · nâng cấp +35% sức dụng cụ`, 'Nâng', E.toolUpCost(S), 'cur');
       else if (i === S.tool + 1) h += item('tb', 'axe', TOOL_COL[i], t.name, `Sức gốc ${fmt(t.dmg)}, gấp ${fmt(t.dmg / E.TOOLS[S.tool].dmg)} lần ${E.TOOLS[S.tool].name.toLowerCase()}`, 'Mua', t.cost);
       else if (i === S.tool + 2) h += item(null, 'lock', '#d8ccb4', '???', 'Mua món trước để mở', '', 0, 'lock');
     });
@@ -726,6 +875,14 @@ function renderShop() {
       else if (S.skin === i) h += item(null, 'shirt', col, k.name + ' · đang mặc', desc, '', 0, 'cur');
       else h += item('we' + i, 'shirt', col, k.name, desc, 'Mặc', 0);
     });
+  } else if (tab === 'gacha') {
+    const owned = S.chars.filter(x => x).length;
+    h += `<div class="gbanner"><div class="gtx"><b>Triệu hồi bạn đồng hành</b><span>Mỗi bạn đồng hành cộng sức mạnh mãi mãi. Trùng thì lên sao, tối đa 5★. Chắc chắn ra SSR trong ${E.PITY - S.pity} lượt nữa.</span></div>${portrait(11, 'big')}</div>`;
+    h += `<div class="grow"><button class="buy gold" data-a="g1" data-g="${E.PULL}">Quay 1 lần<small>${E.PULL} vàng</small></button><button class="buy pink" data-a="g10" data-g="${E.PULL10}">Quay 10 lần<small>${E.PULL10} vàng</small></button></div>`;
+    h += `<div class="sec">Tỉ lệ: UR 0,5% · SSR 4% · SR 15% · R 30% · N 50,5%</div>`;
+    h += `<div class="sec">Bộ sưu tập · ${owned}/${E.CHARS.length}</div><div class="cgrid">` + E.CHARS.map((c, i) => S.chars[i]
+      ? `<div class="cc r-${c.r}${S.comp === i ? ' on' : ''}">${portrait(i)}<i>${c.r} ${'★'.repeat(S.chars[i])}</i><b>${c.name}</b><span>${bonusTx(c, S.chars[i])}</span><button class="mini" data-a="eq${i}">${S.comp === i ? 'Đang đi cùng' : 'Đi cùng'}</button></div>`
+      : `<div class="cc r-${c.r} no"><div class="sil">?</div><i>${c.r}</i><b>???</b><span>${bonusTx(c, 1)}</span></div>`).join('') + '</div>';
   } else {
     h += `<div id="qty">Mỗi lần thuê <button data-q="1" class="${qty === 1 ? 'on' : ''}">x1</button><button data-q="10" class="${qty === 10 ? 'on' : ''}">x10</button></div>`;
     E.HELPERS.forEach((p, i) => {
@@ -744,7 +901,7 @@ function buy(a) {
   let cost;
   if (a === 'hand') { cost = E.handCost(S); if (S.wood < cost) return; S.wood -= cost; S.hand++; updateGlove(); }
   else if (a === 'crit') { cost = E.critCost(S); if (S.wood < cost || S.crit >= E.CRIT_MAX) return; S.wood -= cost; S.crit++; }
-  else if (a === 'tu') { cost = E.toolUpCost(S); if (S.wood < cost) return; S.wood -= cost; S.tl[S.tool]++; }
+  else if (a === 'tu') { cost = E.toolUpCost(S); if (S.wood < cost || S.tl[S.tool] >= E.TOOL_MAX) return; S.wood -= cost; S.tl[S.tool]++; }
   else if (a === 'tb') { const t = E.TOOLS[S.tool + 1]; if (!t || S.wood < t.cost) return; S.wood -= t.cost; S.tool++; setToolMesh(); showBanner(t.name + '<small>Dụng cụ mới!</small>'); chime(700); }
   else if (a === 'auto') { cost = E.autoCost(S); if (S.wood < cost || S.auto >= E.AUTO_MAX) return; S.wood -= cost; S.auto++; }
   else if (a === 'ss') {
@@ -758,13 +915,20 @@ function buy(a) {
     showBanner(k.name + '<small>+' + Math.round(k.bonus * 100) + '% sát thương</small>'); chime(760);
   }
   else if (a.startsWith('we')) { S.skin = +a.slice(2); buildHero(); }
+  else if (a === 'g1' || a === 'g10') {
+    const n = a === 'g1' ? 1 : 10, c = n === 1 ? E.PULL : E.PULL10; if (S.gold < c) return;
+    S.gold -= c; const res = E.pull(S, n);
+    if (S.comp < 0) S.comp = res[0].i;
+    buildComp(); showPulls(res);
+  }
+  else if (a.startsWith('eq')) { const i = +a.slice(2); S.comp = S.comp === i ? -1 : i; buildComp(); }
   else if (a[0] === 'h') { const i = +a.slice(1); cost = bulk(i, qty); if (S.wood < cost) return; S.wood -= cost; S.helpers[i] += qty; syncHelpers(); }
   thunk(1.6, .15);
   renderShop(); hudNow(); save();
 }
 $('list').addEventListener('click', e => {
   const q = e.target.closest('[data-q]'); if (q) { qty = +q.dataset.q; renderShop(); return; }
-  const b = e.target.closest('.buy'); if (b && !b.disabled) buy(b.dataset.a);
+  const b = e.target.closest('.buy, .mini'); if (b && !b.disabled) buy(b.dataset.a);
 });
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   tab = b.dataset.t; document.querySelectorAll('#tabs button').forEach(o => o.classList.toggle('on', o === b)); renderShop(); $('list').scrollTop = 0;
@@ -781,15 +945,17 @@ function updateGlove() {
 // ---------------- Bảng thông số ----------------
 let lastShopRefresh = 0;
 function hudNow() {
-  $('trees').textContent = S.trees < 1e6 ? Math.floor(S.trees).toLocaleString('vi-VN') : fmt(S.trees);
-  $('pbar').style.width = Math.min(100, S.trees / E.GOAL * 100) + '%';
+  $('trees').textContent = Math.floor(S.trees).toLocaleString('vi-VN');
+  $('pbar').style.width = Math.min(100, Math.max(.6, S.trees / E.GOAL * 100)) + '%';
   $('wood').textContent = fmt(S.wood);
   $('gold').textContent = fmt(S.gold);
   const d = E.dps(S);
   const m = MUL();
   $('rate').textContent = fmt(E.tapDmg(S) * m) + ' / nhát';
   $('zname').textContent = E.ZONES[zone].name + (d > 0 ? ' · ' + fmt(d * m) + '/giây' : '');
-  if (boss) { $('hbar').style.width = Math.max(0, boss.hp / boss.max * 100) + '%'; $('tname').textContent = 'Cây cổ thụ · còn ' + Math.ceil(boss.t) + ' giây'; }
+  $('hpw').classList.toggle('king', S.boss > 0 || !!boss);
+  if (S.boss > 0) { $('hbar').style.width = Math.max(0, S.boss / S.bossMax * 100) + '%'; $('tname').textContent = 'Vua Cây #' + (S.kings + 1) + ' · ' + fmt(S.boss) + ' máu'; }
+  else if (boss) { $('hbar').style.width = Math.max(0, boss.hp / boss.max * 100) + '%'; $('tname').textContent = 'Cây cổ thụ · còn ' + Math.ceil(boss.t) + ' giây'; }
   else { $('hbar').style.width = Math.max(0, S.cur / E.ZONES[zone].hp * 100) + '%'; $('tname').textContent = LOOK[zone].tree; }
   const chips = [];
   if (superT > 0) chips.push(['Siêu cấp ' + S.ss + ' ×' + E.SUPER[S.ss - 1].mult, superT]);
@@ -815,7 +981,8 @@ $('resetBtn').onclick = () => {
   if (!resetArm) { resetArm = true; $('resetBtn').textContent = 'Chạm lần nữa để xoá hết'; return; }
   S = E.fresh(); save();
   helperObjs.forEach(o => o && scene.remove(o)); helperObjs.length = 0;
-  superT = 0; buffs.dmg = buffs.wood = 0; buildHero(); setZone(0, true); renderShop(); hudNow();
+  superT = 0; buffs.dmg = buffs.wood = 0; buildHero(); buildComp();
+  if (king) { scene.remove(king); king = null; if (mainTree) mainTree.visible = true; } setZone(0, true); renderShop(); hudNow();
   $('mMenu').hidden = true;
 };
 
@@ -892,6 +1059,14 @@ function frame(now) {
     shake = Math.max(0, shake - dt * 4);
     mainTree.rotation.z = Math.sin(time * 45) * .05 * shake;
   }
+  if (king) {
+    if (king.userData.g < 1) { king.userData.g = Math.min(1, king.userData.g + dt / .5); king.scale.setScalar(Math.max(.01, ease(king.userData.g))); }
+    king.rotation.z = Math.sin(time * 45) * .025 * shake;
+  }
+  if (comp) {
+    const c = comp.userData, sw = (Math.sin(time * 5) + 1) / 2;
+    c.armR.rotation.x = -.6 - sw * 1.9; comp.position.y = Math.abs(Math.sin(time * 5)) * .04;
+  }
   for (let i = falling.length - 1; i >= 0; i--) {
     const f = falling[i]; f.userData.t += dt;
     const t = f.userData.t;
@@ -909,14 +1084,14 @@ function frame(now) {
       const sw = (Math.sin(ph * 2) + 1) / 2;
       if (o.userData.az) o.userData.arm.rotation.z = -.3 - sw * .9;
       else o.userData.arm.rotation.x = -.6 - sw * 1.8;
-      if (workTrees[i]) workTrees[i].rotation.z = Math.max(0, Math.sin(ph * 2 - 1)) * .03;
+      if (workTrees[SLOT[i]]) workTrees[SLOT[i]].rotation.z = Math.max(0, Math.sin(ph * 2 - 1)) * .03;
       o.position.y = Math.abs(Math.sin(ph * 2)) * .03;
     }
     if (o.userData.fly) {
       const seg = o.userData.seg;
       seg.forEach((m, k) => { const a = time * .6 - k * .17; m.position.set(Math.cos(a) * 6 + 1, 5.5 + Math.sin(a * 3) * .5, Math.sin(a) * 3.5 - 6); });
     }
-    if (o.userData.hover) { o.position.y = 5.2 + Math.sin(time * 1.5) * .2; o.rotation.y += dt * .6; o.userData.beam.material.opacity = .25 + Math.sin(time * 6) * .1; }
+    if (o.userData.hover) { o.position.y = (o.userData.base || 5.2) + Math.sin(time * 1.5 + i) * .2; o.rotation.y += dt * .6; o.userData.beam.material.opacity = .25 + Math.sin(time * 6) * .1; }
   });
   // hạt
   for (const m of parts) {
@@ -945,7 +1120,7 @@ function frame(now) {
 // ---------------- Bắt đầu ----------------
 catchUp(true);
 setZone(E.zoneOf(S), true);
-buildHero(); syncHelpers();
+buildHero(); syncHelpers(); buildComp(); syncKing();
 renderShop(); resize(); hudNow();
 if (S.trees > 0) { hinted = true; $('tapHint').remove(); }
 $('load').remove();

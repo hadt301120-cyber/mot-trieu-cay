@@ -235,15 +235,45 @@ function buildForest(z) {
 }
 
 // ---------------- Nhân vật chibi ----------------
+const SKIN_LOOK = [
+  { shirt: 0x4f7db3, pants: 0x5a4030, scarf: 0xd9463b, hat: 'straw' },
+  { shirt: 0xc0392b, pants: 0x3d4f6b, scarf: 0x2c2c2c, hat: 'beanie', hc: 0xc0392b },
+  { shirt: 0x3f6b3a, pants: 0x2f3d2c, scarf: 0x9fd06a, hat: 'band', hc: 0x9fd06a },
+  { shirt: 0x8a6a4a, pants: 0x5a4030, scarf: 0xc9a14a, hat: 'helmet', hc: 0x9aa3ad },
+  { shirt: 0x6b4fa8, pants: 0x4a3780, scarf: 0xffd36b, hat: 'wizard', hc: 0x5a3f98 },
+  { shirt: 0xf2f2f2, pants: 0xdadada, scarf: 0xff7a3c, hat: 'astro' },
+  { shirt: 0xf2c230, pants: 0xd9a020, scarf: 0xffffff, hat: 'crown', glow: 0x5a3f00 },
+];
+const SUPER_COL = [0xffd84a, 0xffe45a, 0x7fdcff, 0xff6a8a];
+function makeHat(t, hc) {
+  const h = new THREE.Group(), L = .04, gold = 0x5a4000;
+  if (t === 'straw') h.add(part('cyl', 0xe9c46a, [0, .27, 0], [.58, .03, .58], { line: .03 }), part('sphere', 0xe9c46a, [0, .28, 0], [.3, .22, .3], { line: L }), part('cyl', 0xd9463b, [0, .33, 0], [.27, .06, .27]));
+  else if (t === 'beanie') h.add(part('sphere', hc, [0, .12, 0], [.38, .3, .38], { line: L }), part('cyl', 0xf2efe6, [0, .08, 0], [.385, .08, .385]), part('sphere', 0xf2efe6, [0, .44, 0], .08, { line: L }));
+  else if (t === 'band') h.add(part('cyl', hc, [0, .12, 0], [.375, .07, .375], { line: .03 }), part('box', hc, [0, .1, -.42], [.05, .04, .2], { rot: [.6, 0, .3] }), part('box', hc, [.07, .06, -.44], [.05, .04, .2], { rot: [.9, 0, -.3] }));
+  else if (t === 'helmet') h.add(part('sphere', hc, [0, .1, 0], [.4, .36, .4], { line: L }), part('cyl', 0x6b5a40, [0, -.02, 0], [.41, .06, .41]), part('cone', 0xf2efe6, [-.33, .35, 0], [.06, .25, .06], { rot: [0, 0, .6], line: L }), part('cone', 0xf2efe6, [.33, .35, 0], [.06, .25, .06], { rot: [0, 0, -.6], line: L }));
+  else if (t === 'wizard') h.add(part('cyl', hc, [0, .24, 0], [.55, .03, .55], { line: .03 }), part('cone', hc, [0, .62, -.05], [.3, .75, .3], { rot: [-.25, 0, 0], line: L }), part('sphere', 0xffd36b, [0, .95, -.15], .06, { em: 0x806010 }));
+  else if (t === 'astro') {
+    const g = new THREE.Mesh(G.sphere, new THREE.MeshToonMaterial({ color: 0xbfe8ff, gradientMap: grad, transparent: true, opacity: .35, depthWrite: false }));
+    g.scale.setScalar(.47);
+    h.add(g, part('torus', 0xdadada, [0, -.36, 0], [.3, .3, .3], { rot: [Math.PI / 2, 0, 0], line: .03 }), part('sphere', 0xff7a3c, [0, .5, 0], .04, { em: 0x803010 }));
+  } else if (t === 'crown') {
+    h.add(part('cyl', 0xffd84a, [0, .36, 0], [.24, .12, .24], { line: .03, em: gold }));
+    for (let i = 0; i < 5; i++) { const a = i / 5 * 6.283; h.add(part('cone', 0xffd84a, [Math.cos(a) * .21, .48, Math.sin(a) * .21], [.05, .14, .05], { em: gold })); }
+    h.add(part('sphere', 0xff4a6a, [0, .36, .24], .04, { em: 0x801020 }));
+  }
+  return h;
+}
+const auraGeo = new THREE.ConeGeometry(1, 1, 14, 1, true);
 function makeChar(opt = {}) {
   const c = new THREE.Group();
-  const shirt = opt.shirt ?? 0x4f7db3, line = .06;
-  c.add(part('cyl', 0x5a4030, [-.1, .17, 0], [.075, .34, .075], { line, shadow: true }));
-  c.add(part('cyl', 0x5a4030, [.1, .17, 0], [.075, .34, .075], { line, shadow: true }));
+  const shirt = opt.shirt ?? 0x4f7db3, pants = opt.pants ?? 0x5a4030, line = .06;
+  const shirtMat = opt.glow ? toon(shirt, opt.glow) : null;
+  c.add(part('cyl', pants, [-.1, .17, 0], [.075, .34, .075], { line, shadow: true }));
+  c.add(part('cyl', pants, [.1, .17, 0], [.075, .34, .075], { line, shadow: true }));
   c.add(part('sphere', 0x3e2b1e, [-.1, .03, .05], [.1, .06, .14]));
   c.add(part('sphere', 0x3e2b1e, [.1, .03, .05], [.1, .06, .14]));
-  c.add(part('tcyl', shirt, [0, .55, 0], [.27, .5, .23], { line, shadow: true }));
-  c.add(part('torus', 0xd9463b, [0, .8, 0], [.17, .17, .17], { rot: [Math.PI / 2, 0, 0] }));
+  c.add(part('tcyl', shirt, [0, .55, 0], [.27, .5, .23], { line, shadow: true, mat: shirtMat }));
+  c.add(part('torus', opt.scarf ?? 0xd9463b, [0, .8, 0], [.17, .17, .17], { rot: [Math.PI / 2, 0, 0] }));
   // đầu to kiểu chibi
   const head = group();
   head.position.y = 1.12;
@@ -257,23 +287,33 @@ function makeChar(opt = {}) {
     head.add(part('sphere', 0xf5a3a0, [x * 1.5, -.12, .29], [.06, .03, .02]));
   }
   head.add(part('sphere', 0x9c4a3a, [0, -.15, .33], [.04, .015, .02]));
-  if (opt.hat !== false) {
-    head.add(part('cyl', 0xe9c46a, [0, .27, 0], [.58, .03, .58], { line: .03 }));
-    head.add(part('sphere', 0xe9c46a, [0, .28, 0], [.3, .22, .3], { line: .04 }));
-    head.add(part('cyl', 0xd9463b, [0, .33, 0], [.27, .06, .27]));
-  }
-  c.add(head); c.userData.head = head;
+  const hat = makeHat(opt.hat || 'straw', opt.hc); head.add(hat);
+  // tóc dựng đứng khi hoá Siêu
+  const spikeMat = new THREE.MeshToonMaterial({ color: 0xffd84a, gradientMap: grad, emissive: 0x5a4000 });
+  const spikes = group();
+  [[0, .4, -.02, 0, 0], [-.2, .32, -.05, 0, .55], [.2, .32, -.05, 0, -.55], [-.1, .36, .14, .45, .25], [.1, .36, .14, .45, -.25], [0, .26, -.3, -.75, 0], [-.27, .12, -.16, -.3, .95], [.27, .12, -.16, -.3, -.95]]
+    .forEach(([x, y, z, rx, rz]) => spikes.add(part('cone', 0, [x, y, z], [.11, .38, .11], { rot: [rx, 0, rz], line: .05, mat: spikeMat })));
+  spikes.visible = false; head.add(spikes);
+  c.add(head);
+  // hào quang
+  const auraMat = new THREE.MeshBasicMaterial({ color: 0xffd84a, transparent: true, opacity: .3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const aura = group();
+  for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(auraGeo, auraMat); m.scale.set(.5 + i * .13, 1.8, .5 + i * .13); m.position.y = .9; m.rotation.y = i; aura.add(m); }
+  const bolts = group();
+  const boltMat = new THREE.MeshBasicMaterial({ color: 0xc8f6ff });
+  for (let i = 0; i < 6; i++) { const b = new THREE.Mesh(G.box, boltMat); b.scale.set(.025, .35, .025); bolts.add(b); }
+  bolts.visible = false; aura.add(bolts); aura.visible = false; c.add(aura);
   // tay trái
-  const armL = group(part('cyl', shirt, [0, -.16, 0], [.065, .32, .065], { line }), part('sphere', 0xffe0c4, [0, -.34, 0], .085, { line }));
+  const armL = group(part('cyl', shirt, [0, -.16, 0], [.065, .32, .065], { line, mat: shirtMat }), part('sphere', 0xffe0c4, [0, -.34, 0], .085, { line }));
   armL.position.set(-.3, .74, 0); armL.rotation.z = -.25; c.add(armL);
   // tay phải cầm dụng cụ
-  const armR = group(part('cyl', shirt, [0, -.16, 0], [.065, .32, .065], { line }));
+  const armR = group(part('cyl', shirt, [0, -.16, 0], [.065, .32, .065], { line, mat: shirtMat }));
   const hand = group(); hand.position.y = -.34; armR.add(hand);
   const glove = part('sphere', 0xffe0c4, [0, 0, 0], .095, { line });
   hand.add(glove);
   const holder = group(); hand.add(holder);
   armR.position.set(.3, .74, 0); c.add(armR);
-  Object.assign(c.userData, { armR, hand, glove, holder, swing: 1 });
+  Object.assign(c.userData, { head, hat, spikes, spikeMat, aura, auraMat, bolts, armR, hand, glove, holder, swing: 1 });
   return c;
 }
 
@@ -328,10 +368,25 @@ function fellMain() {
   newMainTree();
 }
 
-const hero = makeChar();
-hero.position.set(.1, 0, -.15);
-hero.rotation.y = Math.atan2(TREE_POS.x - hero.position.x, TREE_POS.z - hero.position.z) - .7;
-scene.add(hero);
+let hero = null;
+function buildHero() {
+  if (hero) scene.remove(hero);
+  hero = makeChar(SKIN_LOOK[S.skin] || SKIN_LOOK[0]);
+  hero.position.set(.1, 0, -.15);
+  hero.rotation.y = Math.atan2(TREE_POS.x - hero.position.x, TREE_POS.z - hero.position.z) - .7;
+  scene.add(hero);
+  setToolMesh(); updateGlove(); applySuperLook();
+}
+function applySuperLook() {
+  if (!hero) return;
+  const u = hero.userData, on = superT > 0 && S.ss > 0;
+  u.hat.visible = !on; u.spikes.visible = on; u.aura.visible = on;
+  if (on) {
+    const c = SUPER_COL[S.ss - 1];
+    u.spikeMat.color.set(c); u.spikeMat.emissive.set(c).multiplyScalar(.35); u.auraMat.color.set(c);
+    u.bolts.visible = S.ss >= 2;
+  }
+}
 
 // ---------------- Người giúp ----------------
 function makeBear() {
@@ -407,20 +462,21 @@ function syncHelpers() {
 
 // ---------------- Hạt: lá, vụn gỗ ----------------
 const parts = [];
-const leafGeo = new THREE.PlaneGeometry(.13, .09), chipGeo = new THREE.BoxGeometry(.07, .05, .04);
+const leafGeo = new THREE.PlaneGeometry(.13, .09), chipGeo = new THREE.BoxGeometry(.07, .05, .04), coinGeo = new THREE.CylinderGeometry(.07, .07, .02, 12);
 function burst(pos, n, kind) {
   for (let i = 0; i < n; i++) {
     let m = parts.find(p => !p.visible && p.userData.kind === kind);
     if (!m) {
-      if (parts.length > 160) return;
-      m = kind === 'leaf' ? new THREE.Mesh(leafGeo, new THREE.MeshToonMaterial({ gradientMap: grad, side: THREE.DoubleSide })) : new THREE.Mesh(chipGeo, toon(0xc9945a));
+      if (parts.length > 220) return;
+      m = kind === 'leaf' ? new THREE.Mesh(leafGeo, new THREE.MeshToonMaterial({ gradientMap: grad, side: THREE.DoubleSide }))
+        : kind === 'gold' ? new THREE.Mesh(coinGeo, toon(0xffd84a, 0x6a5000)) : new THREE.Mesh(chipGeo, toon(0xc9945a));
       m.userData.kind = kind; parts.push(m); scene.add(m);
     }
     if (kind === 'leaf') m.material.color.set(LOOK[zone].leaf);
     m.visible = true; m.position.copy(pos);
     const a = Math.random() * 6.283, sp = kind === 'leaf' ? .8 + Math.random() * 1.2 : 1.5 + Math.random() * 2;
     m.userData.v = new THREE.Vector3(Math.cos(a) * sp, kind === 'leaf' ? Math.random() * 1.5 : 1.5 + Math.random() * 2, Math.sin(a) * sp);
-    m.userData.life = kind === 'leaf' ? 1.4 + Math.random() : .7;
+    m.userData.life = kind === 'leaf' ? 1.4 + Math.random() : kind === 'gold' ? 1.1 : .7;
     m.userData.spin = (Math.random() - .5) * 10;
   }
 }
@@ -446,6 +502,8 @@ function showBanner(html) { banner.innerHTML = html; banner.classList.add('on');
 function setZone(z, quiet) {
   if (z === zone) return;
   zone = z;
+  let bonus = 0;
+  if (z > S.zoneMax) { for (let k = S.zoneMax + 1; k <= z; k++) bonus += 20 * k; S.gold += bonus; S.zoneMax = z; }
   const L = LOOK[z];
   groundMat.color.set(L.ground);
   skyU.top.value.set(L.sky[0]); skyU.mid.value.set(L.sky[1]); skyU.bot.value.set(L.sky[2]);
@@ -455,7 +513,7 @@ function setZone(z, quiet) {
   if (mainTree) scene.remove(mainTree);
   newMainTree();
   $('tname').textContent = L.tree;
-  if (!quiet) { showBanner(E.ZONES[z].name + '<small>Cây cứng hơn, nhiều gỗ hơn</small>'); chime(520); }
+  if (!quiet) { showBanner(E.ZONES[z].name + '<small>Cây cứng hơn, nhiều gỗ hơn' + (bonus ? ' · +' + bonus + ' vàng' : '') + '</small>'); chime(520); }
 }
 
 // ---------------- Chặt ----------------
@@ -471,23 +529,151 @@ function afterHit(felled, byTap) {
   }
   if (S.trees >= E.GOAL && !S.won) { S.won = true; save(); $('mWin').hidden = false; chime(440); }
 }
+HIT_AT.set(TREE_POS.x - .1, .9, TREE_POS.z + .2);
+LEAF_AT.set(TREE_POS.x, 1.8, TREE_POS.z);
+NUM_AT.set(TREE_POS.x - .2, 1.15, TREE_POS.z + .4);
+let superT = 0, autoAcc = 0, camShake = 0;
+const buffs = { dmg: 0, wood: 0 };
+const MUL = () => E.skinMult(S) * (superT > 0 ? E.SUPER[S.ss - 1].mult : 1) * (buffs.dmg > 0 ? 3 : 1);
+function damage(d) {
+  if (boss) { boss.hp -= d; if (boss.hp <= 0) winBoss(); return 0; }
+  return E.hit(S, d);
+}
+function strike(manual) {
+  const crit = Math.random() < E.critChance(S);
+  const d = E.tapDmg(S) * MUL() * (crit ? 5 : 1);
+  const felled = damage(d);
+  const u = hero.userData; u.swing = u.swing < .5 ? .3 : 0;
+  shake = 1;
+  if (S.ss > 0 && superT <= 0) S.energy = Math.min(E.SUPER_NEED, S.energy + 1);
+  if (manual || crit || Math.random() < .3) { burst(HIT_AT, crit ? 6 : 3, 'chip'); burst(LEAF_AT, crit ? 5 : 2, 'leaf'); }
+  if (manual || crit) floatText((crit ? 'Chí mạng! ' : '') + fmt(d), crit ? 'crit' : '', NUM_AT);
+  thunk(crit ? .8 : 1 + Math.random() * .15, manual ? .25 : .08);
+  afterHit(felled, manual);
+}
 function tap(e) {
   e.preventDefault();
   if (!hinted) { hinted = true; $('tapHint').remove(); }
-  const crit = Math.random() < E.critChance(S);
-  const d = E.tapDmg(S) * (crit ? 5 : 1);
-  const felled = E.hit(S, d);
-  HIT_AT.set(TREE_POS.x - .1, .9, TREE_POS.z + .2);
-  LEAF_AT.set(TREE_POS.x, 1.8, TREE_POS.z);
-  NUM_AT.set(TREE_POS.x - .2, 1.15, TREE_POS.z + .4);
-  const u = hero.userData; u.swing = u.swing < .5 ? .3 : 0;
-  shake = 1;
-  burst(HIT_AT, crit ? 6 : 3, 'chip'); burst(LEAF_AT, crit ? 6 : 3, 'leaf');
-  floatText((crit ? 'Chí mạng! ' : '') + fmt(d), crit ? 'crit' : '', NUM_AT);
-  thunk(crit ? .8 : 1 + Math.random() * .15);
-  afterHit(felled, true);
+  if (tapEvent(e.clientX, e.clientY)) return;
+  strike(true);
 }
 canvas.addEventListener(window.PointerEvent ? 'pointerdown' : 'touchstart', tap, { passive: false });
+
+// ---------------- Sự kiện ngẫu nhiên ----------------
+let evT = 30 + Math.random() * 25, squirrel = null, chest = null, boss = null;
+function makeSquirrel() {
+  const g = new THREE.Group(), c = 0xf2c230, em = 0x5a4000, L = .05;
+  g.add(part('sphere', c, [0, .22, 0], [.2, .18, .26], { line: L, em, shadow: true }));
+  g.add(part('sphere', c, [0, .38, .2], .15, { line: L, em }));
+  g.add(part('sphere', c, [0, .5, -.32], [.16, .3, .14], { line: L, em, rot: [-.5, 0, 0] }));
+  g.add(part('cone', c, [-.07, .53, .2], [.04, .1, .04], { em }), part('cone', c, [.07, .53, .2], [.04, .1, .04], { em }));
+  g.add(part('sphere', 0x2a1d16, [-.06, .41, .33], .025), part('sphere', 0x2a1d16, [.06, .41, .33], .025));
+  g.scale.setScalar(1.6);
+  return g;
+}
+function makeChest() {
+  const g = new THREE.Group(), L = .05;
+  g.add(part('box', 0x9b5b2e, [0, .2, 0], [.6, .4, .4], { line: L, shadow: true }));
+  const lid = group(part('box', 0xa8673a, [0, .08, .2], [.62, .16, .42], { line: L }));
+  lid.position.set(0, .4, -.2); g.add(lid); g.userData.lid = lid;
+  g.add(part('box', 0xffd84a, [0, .2, 0], [.08, .42, .42], { em: 0x5a4000 }), part('box', 0xffd84a, [0, .34, .21], [.1, .1, .03], { em: 0x5a4000 }));
+  g.scale.setScalar(1.3);
+  return g;
+}
+const EVENTS = [
+  { w: 30, f: () => { squirrel = makeSquirrel(); squirrel.position.set(-5, 0, 2); squirrel.rotation.y = Math.PI / 2; squirrel.userData.t = 0; scene.add(squirrel); showBanner('Sóc vàng!<small>Chạm vào nó trước khi nó chạy mất</small>'); chime(990); } },
+  { w: 25, f: () => { chest = makeChest(); chest.position.set(-1.6, 7, 1.4); chest.rotation.y = .5; chest.userData.t = 0; scene.add(chest); showBanner('Rương báu rơi!<small>Chạm vào rương để mở</small>'); } },
+  { w: 15, f: () => { buffs.dmg = 20; showBanner('Gió thần!<small>Sát thương ×3 trong 20 giây</small>'); chime(800); } },
+  { w: 15, f: () => { buffs.wood = 30; showBanner('Mưa gỗ!<small>Gỗ ×2 trong 30 giây</small>'); chime(600); } },
+  { w: 15, f: startBoss },
+];
+function pickEvent() {
+  let r = Math.random() * EVENTS.reduce((a, e) => a + e.w, 0);
+  for (const e of EVENTS) if ((r -= e.w) < 0) return e.f();
+}
+const income = () => { const z = E.ZONES[zone]; return (E.tapDmg(S) * (2 + E.autoRate(S)) + E.dps(S)) * MUL() / z.hp * z.wood; };
+function startBoss() {
+  const z = E.ZONES[zone];
+  const power = E.tapDmg(S) * MUL() * (3 + E.autoRate(S)) + E.dps(S) * MUL();
+  const hp = Math.max(z.hp * 25, power * 12);
+  boss = { hp, max: hp, t: 30, tree: makeTree(zone, 1.9) };
+  boss.tree.position.copy(TREE_POS); boss.tree.position.x += .3; scene.add(boss.tree);
+  if (mainTree) mainTree.visible = false;
+  showBanner('Cây cổ thụ!<small>Hạ nó trong 30 giây để nhận thưởng lớn</small>'); chime(400);
+}
+function endBoss() { scene.remove(boss.tree); boss = null; if (mainTree) mainTree.visible = true; }
+function winBoss() {
+  const z = E.ZONES[zone], g = 10 + zone * 6, w = Math.max(z.wood * 300, income() * 40);
+  S.gold += g; S.wood += w;
+  const f = boss.tree; f.userData.t = 0; f.userData.dir = 1; falling.push(f);
+  boss = null; if (mainTree) mainTree.visible = true;
+  burst(tmpV.set(TREE_POS.x, 1, TREE_POS.z + .5), 16, 'gold');
+  showBanner('Hạ được cây cổ thụ!<small>+' + fmt(w) + ' gỗ, +' + g + ' vàng</small>'); chime(880);
+}
+function screenOf(o, h) {
+  tmpV.copy(o.position); tmpV.y += h; tmpV.project(camera);
+  const r = canvas.getBoundingClientRect();
+  return [r.left + (tmpV.x + 1) / 2 * r.width, r.top + (1 - tmpV.y) / 2 * r.height];
+}
+function tapEvent(x, y) {
+  if (squirrel) { const [sx, sy] = screenOf(squirrel, .5); if (Math.hypot(sx - x, sy - y) < 60) { catchSquirrel(); return true; } }
+  if (chest && chest.userData.landed && !chest.userData.open) { const [sx, sy] = screenOf(chest, .35); if (Math.hypot(sx - x, sy - y) < 65) { openChest(); return true; } }
+  return false;
+}
+function catchSquirrel() {
+  const g = 2 + zone * 2 + Math.floor(Math.random() * 3), w = Math.max(20, income() * 25);
+  S.gold += g; S.wood += w;
+  const at = squirrel.position.clone(); at.y = .8;
+  floatText('+' + fmt(w) + ' gỗ, +' + g + ' vàng', 'crit', at, 0);
+  burst(at, 12, 'gold'); scene.remove(squirrel); squirrel = null; chime(1100);
+}
+function openChest() {
+  const g = 5 + zone * 4 + Math.floor(Math.random() * 5);
+  S.gold += g; chest.userData.open = true;
+  const at = chest.position.clone(); at.y = 1;
+  floatText('+' + g + ' vàng', 'crit', at, 0);
+  burst(at, 16, 'gold'); chime(1200);
+}
+function updateEvents(dt) {
+  if (!squirrel && !chest && !boss) { evT -= dt; if (evT <= 0) { evT = 40 + Math.random() * 40; pickEvent(); } }
+  if (squirrel) {
+    const u = squirrel.userData; u.t += dt;
+    squirrel.position.x = -5 + u.t * 1.5; squirrel.position.y = Math.abs(Math.sin(u.t * 9)) * .25;
+    if (squirrel.position.x > 6.5) { scene.remove(squirrel); squirrel = null; }
+  }
+  if (chest) {
+    const u = chest.userData; u.t += dt;
+    if (!u.landed) { chest.position.y = Math.max(0, chest.position.y - dt * 9); if (chest.position.y === 0) { u.landed = true; thunk(.5, .3); } }
+    else if (u.open) { u.lid.rotation.x = Math.max(-1.9, u.lid.rotation.x - dt * 8); u.ot = (u.ot || 0) + dt; if (u.ot > 1.6) { scene.remove(chest); chest = null; } }
+    else { chest.scale.setScalar(1.3 + Math.sin(u.t * 6) * .06); if (u.t > 15) { scene.remove(chest); chest = null; } }
+  }
+  if (boss) {
+    boss.t -= dt; boss.tree.rotation.z = Math.sin(time * 45) * .03 * shake;
+    if (boss.t <= 0) { showBanner('Cây cổ thụ biến mất<small>Lần sau nhanh tay hơn nhé</small>'); endBoss(); }
+  }
+  if (buffs.dmg > 0) { buffs.dmg -= dt; if (Math.random() < dt * 8) burst(tmpV.set(TREE_POS.x + (Math.random() - .5) * 3, .5 + Math.random() * 2, TREE_POS.z), 1, 'leaf'); }
+  if (buffs.wood > 0) { buffs.wood -= dt; E.mods.wood = 2; if (Math.random() < dt * 6) burst(tmpV.set((Math.random() - .5) * 5, 4, Math.random() * 2 - 1), 1, 'chip'); }
+  else E.mods.wood = 1;
+}
+
+// ---------------- Hoá Siêu ----------------
+function powerUp() {
+  const a = audio(); if (!a) return;
+  const t = a.currentTime, o = a.createOscillator(), g = a.createGain(), f = a.createBiquadFilter();
+  o.type = 'sawtooth'; o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(880, t + .6);
+  f.type = 'lowpass'; f.frequency.value = 2200;
+  g.gain.setValueAtTime(.12, t); g.gain.exponentialRampToValueAtTime(.001, t + .85);
+  o.connect(f).connect(g).connect(a.destination); o.start(t); o.stop(t + .9);
+}
+function goSuper() {
+  if (S.ss <= 0 || superT > 0 || S.energy < E.SUPER_NEED) return;
+  S.energy = 0; superT = E.SUPER_DUR; applySuperLook();
+  const fl2 = $('flash'); fl2.style.transition = 'none'; fl2.style.opacity = .9;
+  requestAnimationFrame(() => { fl2.style.transition = 'opacity .6s'; fl2.style.opacity = 0; });
+  camShake = .5; powerUp();
+  showBanner('Siêu Tiều Phu cấp ' + S.ss + '!<small>Sát thương ×' + E.SUPER[S.ss - 1].mult + ' trong ' + E.SUPER_DUR + ' giây</small>');
+}
+$('superBtn').addEventListener('click', goSuper);
 
 // ---------------- Cửa hàng ----------------
 let tab = 'hand', qty = 1;
@@ -495,14 +681,18 @@ const ICON = {
   fist: '<svg viewBox="0 0 24 24"><path d="M6 10h11a3 3 0 0 1 0 6h-2v3H8a3 3 0 0 1-3-3v-4a2 2 0 0 1 1-2z" fill="#fff" stroke="#4a3826" stroke-width="2"/><path d="M9 10V7m3 3V6m3 4V7" stroke="#4a3826" stroke-width="2" stroke-linecap="round"/></svg>',
   star: '<svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z" fill="#fff" stroke="#4a3826" stroke-width="2" stroke-linejoin="round"/></svg>',
   axe: '<svg viewBox="0 0 24 24"><path d="M7 21L17 5" stroke="#4a3826" stroke-width="2.5" stroke-linecap="round"/><path d="M13 4c3-2 7 0 8 4l-6 2z" fill="#fff" stroke="#4a3826" stroke-width="2" stroke-linejoin="round"/></svg>',
+  bolt: '<svg viewBox="0 0 24 24"><path d="M13 2L5 14h6l-1 8 8-12h-6z" fill="#fff" stroke="#4a3826" stroke-width="2" stroke-linejoin="round"/></svg>',
+  shirt: '<svg viewBox="0 0 24 24"><path d="M8 3l-5 3 2 5 2-1v11h10V10l2 1 2-5-5-3a4 4 0 0 1-8 0z" fill="#fff" stroke="#4a3826" stroke-width="2" stroke-linejoin="round"/></svg>',
   lock: '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2" fill="#fff" stroke="#4a3826" stroke-width="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="#4a3826" stroke-width="2"/></svg>',
   pal: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="#fff" stroke="#4a3826" stroke-width="2"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7z" fill="#fff" stroke="#4a3826" stroke-width="2" stroke-linejoin="round"/></svg>',
 };
 const TOOL_COL = ['#f1d3b0', '#b9bcc2', '#d3dbe2', '#e7b98a', '#f0a35c', '#f2cf55', '#9fe6f5'];
 const HELP_COL = ['#9fd07f', '#c99a74', '#e0b07a', '#f2cb5a', '#9fdcc2', '#c3d4ea'];
-const item = (id, ic, col, name, desc, label, cost, cls = '') =>
+const item = (id, ic, col, name, desc, label, cost, cls = '', gold = false) =>
   `<div class="it ${cls}"><div class="ic" style="--c:${col}">${ICON[ic]}</div><div class="tx"><b>${name}</b><span>${desc}</span></div>` +
-  (id ? `<button class="buy" data-a="${id}" data-c="${cost}">${label}<small>${fmt(cost)}</small></button>` : '') + '</div>';
+  (id ? `<button class="buy${gold ? ' gold' : ''}" data-a="${id}" ${gold ? 'data-g' : 'data-c'}="${cost}">${label}${cost ? `<small>${fmt(cost)}${gold ? ' vàng' : ''}</small>` : ''}</button>` : '') + '</div>';
+const hex = n => '#' + n.toString(16).padStart(6, '0');
+const dec = x => x.toFixed(1).replace('.', ',');
 
 function bulk(i, n) { let c = 0, k = S.helpers[i]; for (let j = 0; j < n; j++) c += Math.round(E.HELPERS[i].cost * 1.15 ** (k + j)); return c; }
 function renderShop() {
@@ -513,12 +703,28 @@ function renderShop() {
     h += S.crit >= E.CRIT_MAX
       ? item(null, 'star', '#ffd96b', 'Đòn chí mạng · tối đa', `${Math.round(E.critChance(S) * 100)}% cơ hội gây ×5 sát thương`)
       : item('crit', 'star', '#ffd96b', 'Đòn chí mạng · cấp ' + S.crit, `${Math.round(E.critChance(S) * 100)}% → ${Math.round((E.critChance(S) + .03) * 100)}% cơ hội gây ×5`, 'Nâng', E.critCost(S));
+    h += S.auto >= E.AUTO_MAX
+      ? item(null, 'fist', '#bfe3a0', 'Tự chặt · tối đa', `Tự vung ${dec(E.autoRate(S))} nhát mỗi giây`)
+      : item('auto', 'fist', '#bfe3a0', 'Tự chặt · cấp ' + S.auto, S.auto ? `${dec(E.autoRate(S))} → ${dec(E.autoRate(S) + .6)} nhát/giây, không cần chạm` : 'Nhân vật tự vung tay 0,6 nhát/giây, không cần chạm', 'Nâng', E.autoCost(S));
   } else if (tab === 'tool') {
     E.TOOLS.forEach((t, i) => {
       if (i < S.tool) return;
       if (i === S.tool) h += item(i ? 'tu' : 'tu', 'axe', TOOL_COL[i], t.name + ' · cấp ' + S.tl[i], `Mỗi nhát ${fmt(E.tapDmg(S))} · nâng cấp +35% sức dụng cụ`, 'Nâng', E.toolUpCost(S), 'cur');
       else if (i === S.tool + 1) h += item('tb', 'axe', TOOL_COL[i], t.name, `Sức gốc ${fmt(t.dmg)}, gấp ${fmt(t.dmg / E.TOOLS[S.tool].dmg)} lần ${E.TOOLS[S.tool].name.toLowerCase()}`, 'Mua', t.cost);
       else if (i === S.tool + 2) h += item(null, 'lock', '#d8ccb4', '???', 'Mua món trước để mở', '', 0, 'lock');
+    });
+  } else if (tab === 'gold') {
+    h += '<div class="sec">Hoá Siêu Tiều Phu</div>';
+    if (S.ss < 4) {
+      const n = E.SUPER[S.ss];
+      h += item('ss', 'bolt', hex(SUPER_COL[S.ss]), 'Siêu Tiều Phu cấp ' + (S.ss + 1), (S.ss ? `Đang ở cấp ${S.ss}. ` : 'Chặt đủ ' + E.SUPER_NEED + ' nhát để nạp, rồi bấm nút Siêu. ') + `Bộc phát ×${n.mult} sát thương trong ${E.SUPER_DUR} giây`, S.ss ? 'Nâng' : 'Mở', n.cost, '', true);
+    } else h += item(null, 'bolt', hex(SUPER_COL[3]), 'Siêu Tiều Phu cấp 4 · tối đa', `Bộc phát ×${E.SUPER[3].mult} sát thương trong ${E.SUPER_DUR} giây`, '', 0, 'cur');
+    h += `<div class="sec">Skin · đang được +${Math.round((E.skinMult(S) - 1) * 100)}% sát thương</div>`;
+    E.SKINS.forEach((k, i) => {
+      const col = hex(SKIN_LOOK[i].shirt), desc = k.bonus ? `+${Math.round(k.bonus * 100)}% sát thương mãi mãi khi sở hữu` : 'Bộ đồ ban đầu';
+      if (!S.skins[i]) h += item('sk' + i, 'shirt', col, k.name, desc, 'Mua', k.cost, '', true);
+      else if (S.skin === i) h += item(null, 'shirt', col, k.name + ' · đang mặc', desc, '', 0, 'cur');
+      else h += item('we' + i, 'shirt', col, k.name, desc, 'Mặc', 0);
     });
   } else {
     h += `<div id="qty">Mỗi lần thuê <button data-q="1" class="${qty === 1 ? 'on' : ''}">x1</button><button data-q="10" class="${qty === 10 ? 'on' : ''}">x10</button></div>`;
@@ -532,7 +738,7 @@ function renderShop() {
   refreshShop();
 }
 function refreshShop() {
-  document.querySelectorAll('.buy').forEach(b => { b.disabled = S.wood < +b.dataset.c; });
+  document.querySelectorAll('.buy').forEach(b => { b.disabled = b.dataset.g !== undefined ? S.gold < +b.dataset.g : S.wood < +b.dataset.c; });
 }
 function buy(a) {
   let cost;
@@ -540,6 +746,18 @@ function buy(a) {
   else if (a === 'crit') { cost = E.critCost(S); if (S.wood < cost || S.crit >= E.CRIT_MAX) return; S.wood -= cost; S.crit++; }
   else if (a === 'tu') { cost = E.toolUpCost(S); if (S.wood < cost) return; S.wood -= cost; S.tl[S.tool]++; }
   else if (a === 'tb') { const t = E.TOOLS[S.tool + 1]; if (!t || S.wood < t.cost) return; S.wood -= t.cost; S.tool++; setToolMesh(); showBanner(t.name + '<small>Dụng cụ mới!</small>'); chime(700); }
+  else if (a === 'auto') { cost = E.autoCost(S); if (S.wood < cost || S.auto >= E.AUTO_MAX) return; S.wood -= cost; S.auto++; }
+  else if (a === 'ss') {
+    const n = E.SUPER[S.ss]; if (!n || S.gold < n.cost) return;
+    S.gold -= n.cost; S.ss++; S.energy = E.SUPER_NEED; if (superT > 0) applySuperLook();
+    showBanner('Siêu Tiều Phu cấp ' + S.ss + '<small>Bấm nút Siêu để bộc phát</small>'); chime(900);
+  }
+  else if (a.startsWith('sk')) {
+    const i = +a.slice(2), k = E.SKINS[i]; if (S.skins[i] || S.gold < k.cost) return;
+    S.gold -= k.cost; S.skins[i] = 1; S.skin = i; buildHero();
+    showBanner(k.name + '<small>+' + Math.round(k.bonus * 100) + '% sát thương</small>'); chime(760);
+  }
+  else if (a.startsWith('we')) { S.skin = +a.slice(2); buildHero(); }
   else if (a[0] === 'h') { const i = +a.slice(1); cost = bulk(i, qty); if (S.wood < cost) return; S.wood -= cost; S.helpers[i] += qty; syncHelpers(); }
   thunk(1.6, .15);
   renderShop(); hudNow(); save();
@@ -566,10 +784,24 @@ function hudNow() {
   $('trees').textContent = S.trees < 1e6 ? Math.floor(S.trees).toLocaleString('vi-VN') : fmt(S.trees);
   $('pbar').style.width = Math.min(100, S.trees / E.GOAL * 100) + '%';
   $('wood').textContent = fmt(S.wood);
-  $('zname').textContent = E.ZONES[zone].name;
+  $('gold').textContent = fmt(S.gold);
   const d = E.dps(S);
-  $('rate').textContent = fmt(E.tapDmg(S)) + ' / nhát' + (d > 0 ? ' · ' + fmt(d) + '/s' : '');
-  $('hbar').style.width = Math.max(0, S.cur / E.ZONES[zone].hp * 100) + '%';
+  const m = MUL();
+  $('rate').textContent = fmt(E.tapDmg(S) * m) + ' / nhát';
+  $('zname').textContent = E.ZONES[zone].name + (d > 0 ? ' · ' + fmt(d * m) + '/giây' : '');
+  if (boss) { $('hbar').style.width = Math.max(0, boss.hp / boss.max * 100) + '%'; $('tname').textContent = 'Cây cổ thụ · còn ' + Math.ceil(boss.t) + ' giây'; }
+  else { $('hbar').style.width = Math.max(0, S.cur / E.ZONES[zone].hp * 100) + '%'; $('tname').textContent = LOOK[zone].tree; }
+  const chips = [];
+  if (superT > 0) chips.push(['Siêu cấp ' + S.ss + ' ×' + E.SUPER[S.ss - 1].mult, superT]);
+  if (buffs.dmg > 0) chips.push(['Gió thần ×3', buffs.dmg]);
+  if (buffs.wood > 0) chips.push(['Mưa gỗ ×2', buffs.wood]);
+  $('buffs').innerHTML = chips.map(([t, s]) => `<span class="chip">${t} · ${Math.ceil(s)}s</span>`).join('');
+  const sb = $('superBtn');
+  sb.hidden = S.ss <= 0;
+  sb.style.setProperty('--p', (superT > 0 ? superT / E.SUPER_DUR : S.energy / E.SUPER_NEED) * 100 + '%');
+  sb.classList.toggle('ready', superT <= 0 && S.energy >= E.SUPER_NEED);
+  sb.classList.toggle('active', superT > 0);
+  sb.firstChild.textContent = superT > 0 ? Math.ceil(superT) + 's' : 'SIÊU';
 }
 
 // ---------------- Menu ----------------
@@ -583,7 +815,7 @@ $('resetBtn').onclick = () => {
   if (!resetArm) { resetArm = true; $('resetBtn').textContent = 'Chạm lần nữa để xoá hết'; return; }
   S = E.fresh(); save();
   helperObjs.forEach(o => o && scene.remove(o)); helperObjs.length = 0;
-  setToolMesh(); updateGlove(); setZone(0, true); renderShop(); hudNow();
+  superT = 0; buffs.dmg = buffs.wood = 0; buildHero(); setZone(0, true); renderShop(); hudNow();
   $('mMenu').hidden = true;
 };
 
@@ -625,10 +857,26 @@ function frame(now) {
   // người giúp tự chặt
   const d = E.dps(S);
   if (d > 0) {
-    const f = E.hit(S, d * dt);
+    const f = damage(d * MUL() * dt);
     afterHit(f, false);
     autoT += dt;
     if (autoT > .6) { if (autoFelled) floatText('+' + fmt(autoFelled) + ' cây', 'tree', tmpV.set(TREE_POS.x + .3, 1.6, TREE_POS.z), 10); autoFelled = 0; autoT = 0; }
+  }
+  // tự chặt
+  if (S.auto > 0) {
+    autoAcc += dt * E.autoRate(S) * (superT > 0 ? 2 : 1);
+    let n = 0; while (autoAcc >= 1 && n < 5) { autoAcc--; n++; strike(false); }
+    if (autoAcc > 3) autoAcc = 0;
+  }
+  updateEvents(dt);
+  if (superT > 0) {
+    superT -= dt;
+    const a = hero.userData;
+    a.aura.rotation.y += dt * 3;
+    a.aura.children.forEach((m, k) => { if (m.isMesh) m.scale.y = 1.8 + Math.sin(time * 14 + k * 2) * .25; });
+    a.auraMat.opacity = .26 + Math.sin(time * 20) * .08;
+    if (a.bolts.visible) a.bolts.children.forEach(b => { if (Math.random() < .35) { b.position.set((Math.random() - .5), .3 + Math.random() * 1.4, (Math.random() - .5)); b.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3); } b.visible = Math.random() < .6; });
+    if (superT <= 0) { superT = 0; applySuperLook(); }
   }
   // vung tay
   const u = hero.userData;
@@ -684,7 +932,8 @@ function frame(now) {
   }
   // mây trôi
   for (const c of clouds) { c.position.x += c.userData.v * dt; if (c.position.x > 60) c.position.x = -60; }
-  camera.position.x = -.6 + Math.sin(time * .3) * .08;
+  camera.position.x = -.6 + Math.sin(time * .3) * .08 + (Math.random() - .5) * camShake;
+  camShake = Math.max(0, camShake - dt * 1.2);
   camera.lookAt(CAM_LOOK);
   renderer.render(scene, camera);
   hudT += dt;
@@ -696,7 +945,7 @@ function frame(now) {
 // ---------------- Bắt đầu ----------------
 catchUp(true);
 setZone(E.zoneOf(S), true);
-setToolMesh(); updateGlove(); syncHelpers();
+buildHero(); syncHelpers();
 renderShop(); resize(); hudNow();
 if (S.trees > 0) { hinted = true; $('tapHint').remove(); }
 $('load').remove();

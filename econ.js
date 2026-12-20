@@ -30,7 +30,34 @@ export const HELPERS = [
   { name: 'Phi thuyền laser', cost: 6e9,   dps: 3e7 },
 ];
 
+// Skin: mua bằng vàng, mỗi skin sở hữu cộng thêm sát thương vĩnh viễn
+export const SKINS = [
+  { name: 'Nông dân nón rơm', cost: 0,    bonus: 0 },
+  { name: 'Thợ rừng áo đỏ',   cost: 15,   bonus: .1 },
+  { name: 'Ninja lá',         cost: 50,   bonus: .25 },
+  { name: 'Hiệp sĩ gỗ',       cost: 150,  bonus: .5 },
+  { name: 'Pháp sư rừng',     cost: 400,  bonus: 1 },
+  { name: 'Phi hành gia',     cost: 1000, bonus: 2 },
+  { name: 'Thần mặt trời',    cost: 2500, bonus: 4 },
+];
+export const skinMult = s => 1 + SKINS.reduce((a, k, i) => a + (s.skins[i] ? k.bonus : 0), 0);
+// Hoá Siêu Tiều Phu: tích năng lượng bằng các nhát chặt rồi bộc phát
+export const SUPER = [
+  { cost: 10,  mult: 3 },
+  { cost: 60,  mult: 6 },
+  { cost: 250, mult: 12 },
+  { cost: 900, mult: 25 },
+];
+export const SUPER_DUR = 15, SUPER_NEED = 80;
+// Tự chặt: nhân vật tự vung tay
+export const AUTO_MAX = 15;
+export const autoRate = s => .6 * s.auto;
+export const autoCost = s => Math.round(150 * 2.4 ** s.auto);
+// hệ số tạm thời từ sự kiện (mưa gỗ)
+export const mods = { wood: 1 };
+
 export const fresh = () => ({
+  gold: 0, auto: 0, ss: 0, energy: 0, skins: [1, 0, 0, 0, 0, 0, 0], skin: 0, zoneMax: 0,
   wood: 0, trees: 0, total: 0, cur: ZONES[0].hp,
   tool: 0, tl: [0, 0, 0, 0, 0, 0, 0], hand: 0, crit: 0,
   helpers: [0, 0, 0, 0, 0, 0], won: false, t: Date.now(),
@@ -72,5 +99,6 @@ export function hit(s, d) {
   return felled;
 }
 function fell(s, z, n) {
-  s.trees += n; s.total += n; s.wood += z.wood * n;
+  s.gold += Math.floor((s.trees + n) / 500) - Math.floor(s.trees / 500);
+  s.trees += n; s.total += n; s.wood += z.wood * n * mods.wood;
 }

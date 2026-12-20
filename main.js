@@ -120,10 +120,10 @@ scene.fog = new THREE.Fog(0xe6eed8, 22, 75);
 const hemi = new THREE.HemisphereLight(0xfff4dc, 0x6f9a52, 1.6);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff0d2, 2.4);
-sun.position.set(5, 9, 6); sun.target.position.set(.6, 0, 0);
-sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
-Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 30 });
-sun.shadow.bias = -.002; sun.shadow.radius = 4;
+sun.position.set(12, 22, 10); sun.target.position.set(0, 0, -6);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 70 });
+sun.shadow.bias = -.0015; sun.shadow.normalBias = .03; sun.shadow.radius = 3;
 scene.add(sun, sun.target);
 
 // ---------- Mặt đất đồi cỏ ----------
@@ -250,6 +250,7 @@ function buildForest(z) {
     bgForest.add(t);
   }
   WORK.forEach(([x, zz]) => { const t = makeTree(z, .85, r); t.position.set(x + .75, 0, zz); bgForest.add(t); workTrees.push(t); });
+  bgForest.traverse(m => { if (m.isMesh && m.material !== INK && !(m.material.isMeshBasicMaterial)) m.castShadow = true; });
   scene.add(bgForest);
 }
 
@@ -262,11 +263,19 @@ const SKIN_LOOK = [
   { shirt: 0x6b4fa8, pants: 0x4a3780, scarf: 0xffd36b, hat: 'wizard', hc: 0x5a3f98 },
   { shirt: 0xf2f2f2, pants: 0xdadada, scarf: 0xff7a3c, hat: 'astro' },
   { shirt: 0xf2c230, pants: 0xd9a020, scarf: 0xffffff, hat: 'crown', glow: 0x5a3f00 },
+  { shirt: 0xffb3c8, pants: 0xff9ab8, scarf: 0xff6f9c, hat: 'pig' },
 ];
 const SUPER_COL = [0xffd84a, 0xffe45a, 0x7fdcff, 0xff6a8a];
 function makeHat(t, hc) {
   const h = new THREE.Group(), L = .04, gold = 0x5a4000;
   if (t === 'straw') h.add(part('cyl', 0xe9c46a, [0, .27, 0], [.58, .03, .58], { line: .03 }), part('sphere', 0xe9c46a, [0, .28, 0], [.3, .22, .3], { line: L }), part('cyl', 0xd9463b, [0, .33, 0], [.27, .06, .27]));
+  else if (t === 'pig') {
+    const P = 0xffb3c8;
+    h.add(part('sphere', P, [0, .1, -.02], [.4, .36, .4], { line: L }));
+    h.add(part('cone', P, [-.25, .32, .02], [.11, .2, .06], { rot: [.5, 0, .7], line: L }), part('cone', P, [.25, .32, .02], [.11, .2, .06], { rot: [.5, 0, -.7], line: L }));
+    h.add(part('cyl', 0xff9ab8, [0, -.08, .36], [.1, .06, .08], { rot: [Math.PI / 2, 0, 0], line: .05 }));
+    h.add(part('sphere', 0x8a3a52, [-.035, -.08, .4], .018), part('sphere', 0x8a3a52, [.035, -.08, .4], .018));
+  }
   else if (t === 'beanie') h.add(part('sphere', hc, [0, .12, 0], [.38, .3, .38], { line: L }), part('cyl', 0xf2efe6, [0, .08, 0], [.385, .08, .385]), part('sphere', 0xf2efe6, [0, .44, 0], .08, { line: L }));
   else if (t === 'band') h.add(part('cyl', hc, [0, .12, 0], [.375, .07, .375], { line: .03 }), part('box', hc, [0, .1, -.42], [.05, .04, .2], { rot: [.6, 0, .3] }), part('box', hc, [.07, .06, -.44], [.05, .04, .2], { rot: [.9, 0, -.3] }));
   else if (t === 'helmet') h.add(part('sphere', hc, [0, .1, 0], [.4, .36, .4], { line: L }), part('cyl', 0x6b5a40, [0, -.02, 0], [.41, .06, .41]), part('cone', 0xf2efe6, [-.33, .35, 0], [.06, .25, .06], { rot: [0, 0, .6], line: L }), part('cone', 0xf2efe6, [.33, .35, 0], [.06, .25, .06], { rot: [0, 0, -.6], line: L }));
@@ -303,6 +312,7 @@ function makeChar(opt = {}) {
   c.add(part('sphere', 0x3e2b1e, [.1, .03, .05], [.1, .06, .14]));
   c.add(part('tcyl', shirt, [0, .55, 0], [.27, .5, .23], { line, shadow: true, mat: shirtMat }));
   c.add(part('torus', opt.scarf ?? 0xd9463b, [0, .8, 0], [.17, .17, .17], { rot: [Math.PI / 2, 0, 0] }));
+  if (opt.hat === 'pig') c.add(part('torus', 0xff9ab8, [0, .42, -.27], [.07, .07, .07], { line: .06 }));
   // đầu to kiểu chibi
   const head = group();
   head.position.y = 1.12;
@@ -859,6 +869,7 @@ function renderShop() {
       if (i === S.tool) h += S.tl[i] >= E.TOOL_MAX
         ? item(null, 'axe', TOOL_COL[i], t.name + ' · cấp tối đa', `Mỗi nhát ${fmt(E.tapDmg(S))} · mua dụng cụ mới để mạnh hơn`, '', 0, 'cur')
         : item('tu', 'axe', TOOL_COL[i], t.name + ' · cấp ' + S.tl[i] + '/' + E.TOOL_MAX, `Mỗi nhát ${fmt(E.tapDmg(S))} · nâng cấp +35% sức dụng cụ`, 'Nâng', E.toolUpCost(S), 'cur');
+      else if (i === S.tool + 1 && S.tl[S.tool] < E.TOOL_MAX) h += item(null, 'lock', TOOL_COL[i], t.name, `Nâng ${E.TOOLS[S.tool].name.toLowerCase()} lên cấp ${E.TOOL_MAX} để mở khoá · giá ${fmt(t.cost)} gỗ`, '', 0, 'lock');
       else if (i === S.tool + 1) h += item('tb', 'axe', TOOL_COL[i], t.name, `Sức gốc ${fmt(t.dmg)}, gấp ${fmt(t.dmg / E.TOOLS[S.tool].dmg)} lần ${E.TOOLS[S.tool].name.toLowerCase()}`, 'Mua', t.cost);
       else if (i === S.tool + 2) h += item(null, 'lock', '#d8ccb4', '???', 'Mua món trước để mở', '', 0, 'lock');
     });
@@ -869,7 +880,7 @@ function renderShop() {
       h += item('ss', 'bolt', hex(SUPER_COL[S.ss]), 'Siêu Tiều Phu cấp ' + (S.ss + 1), (S.ss ? `Đang ở cấp ${S.ss}. ` : 'Chặt đủ ' + E.SUPER_NEED + ' nhát để nạp, rồi bấm nút Siêu. ') + `Bộc phát ×${n.mult} sát thương trong ${E.SUPER_DUR} giây`, S.ss ? 'Nâng' : 'Mở', n.cost, '', true);
     } else h += item(null, 'bolt', hex(SUPER_COL[3]), 'Siêu Tiều Phu cấp 4 · tối đa', `Bộc phát ×${E.SUPER[3].mult} sát thương trong ${E.SUPER_DUR} giây`, '', 0, 'cur');
     h += `<div class="sec">Skin · đang được +${Math.round((E.skinMult(S) - 1) * 100)}% sát thương</div>`;
-    E.SKINS.forEach((k, i) => {
+    E.SKINS.map((k, i) => [k, i]).sort((a, b) => a[0].cost - b[0].cost).forEach(([k, i]) => {
       const col = hex(SKIN_LOOK[i].shirt), desc = k.bonus ? `+${Math.round(k.bonus * 100)}% sát thương mãi mãi khi sở hữu` : 'Bộ đồ ban đầu';
       if (!S.skins[i]) h += item('sk' + i, 'shirt', col, k.name, desc, 'Mua', k.cost, '', true);
       else if (S.skin === i) h += item(null, 'shirt', col, k.name + ' · đang mặc', desc, '', 0, 'cur');
@@ -902,7 +913,7 @@ function buy(a) {
   if (a === 'hand') { cost = E.handCost(S); if (S.wood < cost) return; S.wood -= cost; S.hand++; updateGlove(); }
   else if (a === 'crit') { cost = E.critCost(S); if (S.wood < cost || S.crit >= E.CRIT_MAX) return; S.wood -= cost; S.crit++; }
   else if (a === 'tu') { cost = E.toolUpCost(S); if (S.wood < cost || S.tl[S.tool] >= E.TOOL_MAX) return; S.wood -= cost; S.tl[S.tool]++; }
-  else if (a === 'tb') { const t = E.TOOLS[S.tool + 1]; if (!t || S.wood < t.cost) return; S.wood -= t.cost; S.tool++; setToolMesh(); showBanner(t.name + '<small>Dụng cụ mới!</small>'); chime(700); }
+  else if (a === 'tb') { const t = E.TOOLS[S.tool + 1]; if (!t || S.wood < t.cost || S.tl[S.tool] < E.TOOL_MAX) return; S.wood -= t.cost; S.tool++; setToolMesh(); showBanner(t.name + '<small>Dụng cụ mới!</small>'); chime(700); }
   else if (a === 'auto') { cost = E.autoCost(S); if (S.wood < cost || S.auto >= E.AUTO_MAX) return; S.wood -= cost; S.auto++; }
   else if (a === 'ss') {
     const n = E.SUPER[S.ss]; if (!n || S.gold < n.cost) return;

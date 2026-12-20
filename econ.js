@@ -52,6 +52,7 @@ export const SKINS = [
   { name: 'Pháp sư rừng',     cost: 400,  bonus: .35 },
   { name: 'Phi hành gia',     cost: 1000, bonus: .5 },
   { name: 'Thần mặt trời',    cost: 2500, bonus: .8 },
+  { name: 'Lợn con',          cost: 10,   bonus: .03 },
 ];
 
 // Bạn đồng hành từ gacha. type: tap (sát thương chặt), dps (người giúp), wood, gold, crit, all

@@ -51,6 +51,7 @@ body{background:#7ec8ff;color:var(--ink);font:800 15px/1.3 Nunito,system-ui,sans
 .num{position:absolute;font:800 24px 'Baloo 2',sans-serif;color:#fff;text-shadow:var(--stroke);white-space:nowrap;animation:up .9s ease-out forwards;transform:translate(-50%,0)}
 .num.crit{color:#ffe27a;font-size:32px}
 .num.tree{color:#b6ffbf;font-size:21px}
+.num.skill{font-size:30px;color:#fff;animation-duration:1.4s;background:linear-gradient(90deg,#ff6fa5,#b07aff);border:3px solid var(--ink);border-radius:12px;padding:0 12px;box-shadow:0 3px 0 var(--ink)}
 @keyframes up{0%{transform:translate(-50%,10px) scale(.6)}20%{transform:translate(-50%,-6px) scale(1.15)}to{transform:translate(-50%,-70px);opacity:0}}
 #banner{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%) skew(-8deg) scale(.6);opacity:0;background:linear-gradient(100deg,#ff6fa5,#b07aff 60%,#5cc8ff);border:4px solid var(--ink);border-radius:18px;padding:10px 26px 12px;text-align:center;font:800 28px/1.05 'Baloo 2',sans-serif;color:#fff;text-shadow:var(--stroke);pointer-events:none;transition:.3s cubic-bezier(.3,1.6,.5,1);white-space:nowrap;box-shadow:0 6px 0 var(--ink)}
 #banner small{display:block;font:900 14px Nunito,sans-serif;text-shadow:0 1px 0 var(--ink);margin-top:3px}
@@ -62,6 +63,14 @@ body{background:#7ec8ff;color:var(--ink);font:800 15px/1.3 Nunito,system-ui,sans
 #superBtn.ready span{background:linear-gradient(#ffb04a,#ff6f3c)}
 #superBtn.active span{background:linear-gradient(#ff6fa5,#e0304a)}
 @keyframes glow{50%{box-shadow:0 4px 0 var(--ink),0 0 24px 8px #ffd84a}}
+#skillBar{position:absolute;right:96px;bottom:50px;display:flex;flex-direction:row;gap:6px}
+#skillBar[hidden],#skillBar button[hidden]{display:none}
+#skillBar button{width:60px;height:60px;border-radius:50%;border:3px solid var(--ink);color:#fff;font:800 13px/1 'Baloo 2',sans-serif;text-shadow:0 1px 0 var(--ink),1px 0 0 var(--ink),-1px 0 0 var(--ink),0 -1px 0 var(--ink);box-shadow:0 4px 0 var(--ink),0 0 14px #fff8;padding:0;animation:pop .3s cubic-bezier(.3,1.6,.5,1)}
+#skillBar .sk1{background:radial-gradient(circle at 35% 30%,#fff7b0,#ffb020)}
+#skillBar .sk2{background:radial-gradient(circle at 35% 30%,#e0fbff,#2fa8ff)}
+#skillBar .sk3{background:radial-gradient(circle at 35% 30%,#ffffff,#7fd8ff 60%,#5a6aff)}
+#skillBar button:disabled{filter:grayscale(1) brightness(.75);box-shadow:0 4px 0 var(--ink)}
+@keyframes pop{from{transform:scale(.3)}}
 #flash{position:absolute;inset:0;background:radial-gradient(circle,#fff 0 30%,#ffe27a00 70%),repeating-conic-gradient(#fff8 0 2deg,#0000 2deg 9deg);opacity:0;pointer-events:none}
 #shop{flex:none;height:min(43vh,370px);background:linear-gradient(#f4f0ff,#fff);border-top:4px solid var(--ink);display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom);position:relative}
 #tabs{display:flex;gap:5px;padding:8px 8px 6px}
@@ -162,6 +171,11 @@ body{background:#7ec8ff;color:var(--ink);font:800 15px/1.3 Nunito,system-ui,sans
   <div id="hpw"><span id="tname">Cây sồi</span><div class="bar"><i id="hbar"></i></div></div>
   <div id="banner"></div>
   <button id="superBtn" hidden><span>SIÊU</span></button>
+  <div id="skillBar" hidden>
+    <button data-s="2" class="sk3">Nguyên<br>khí</button>
+    <button data-s="1" class="sk2">Chưởng</button>
+    <button data-s="0" class="sk1">Phân<br>thân</button>
+  </div>
   <div id="flash"></div>
 </div>
 <div id="shop">

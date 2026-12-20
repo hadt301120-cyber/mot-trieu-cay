@@ -341,7 +341,6 @@ function makeChar(opt = {}) {
   // hào quang
   const auraMat = new THREE.MeshBasicMaterial({ color: 0xffd84a, transparent: true, opacity: .3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   const aura = group();
-  for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(auraGeo, auraMat); m.scale.set(.5 + i * .13, 1.8, .5 + i * .13); m.position.y = .9; m.rotation.y = i; aura.add(m); }
   const bolts = group();
   const boltMat = new THREE.MeshBasicMaterial({ color: 0xc8f6ff });
   for (let i = 0; i < 6; i++) { const b = new THREE.Mesh(G.box, boltMat); b.scale.set(.025, .35, .025); bolts.add(b); }
@@ -356,7 +355,7 @@ function makeChar(opt = {}) {
   hand.add(glove);
   const holder = group(); hand.add(holder);
   armR.position.set(.3, .74, 0); c.add(armR);
-  Object.assign(c.userData, { head, hat, spikes, spikeMat, aura, auraMat, bolts, armR, hand, glove, holder, swing: 1 });
+  Object.assign(c.userData, { head, hat, spikes, spikeMat, aura, auraMat, bolts, armR, armL, hand, glove, holder, swing: 1 });
   return c;
 }
 
@@ -420,15 +419,83 @@ function buildHero() {
   scene.add(hero);
   setToolMesh(); updateGlove(); applySuperLook();
 }
-function applySuperLook() {
-  if (!hero) return;
-  const u = hero.userData, on = superT > 0 && S.ss > 0;
+// hào quang lửa vẽ bằng canvas: lõi trắng, lửa vàng cam, viền đỏ toả ra
+const FLAME_COL = [
+  ['#fffbe0', '#ffe94a', '#ff9a1a', 'rgba(255,80,30,'],
+  ['#ffffff', '#fff27a', '#ffb020', 'rgba(255,110,30,'],
+  ['#ffffff', '#a8f2ff', '#2fa8ff', 'rgba(50,110,255,'],
+  ['#ffffff', '#ffb8d8', '#ff3a6a', 'rgba(255,30,90,'],
+];
+const flameCache = {};
+function flameTex(lv, f) {
+  const k = lv + '-' + f;
+  if (flameCache[k]) return flameCache[k];
+  const W = 256, H = 320, cv2 = document.createElement('canvas'); cv2.width = W; cv2.height = H;
+  const x = cv2.getContext('2d'), C = FLAME_COL[lv];
+  let sd = lv * 97 + f * 131 + 7; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  const outline = (rx, ry, spike, n) => {
+    const cx = W / 2, cy = H * .64; x.beginPath();
+    for (let i = 0; i < n; i++) {
+      const a = i / n * Math.PI * 2, sn = Math.sin(a);
+      let px = Math.cos(a) * rx, py = sn * ry * (sn > 0 ? .5 : 1);
+      if (i % 2 && sn < .35) {
+        const up = Math.max(0, -sn), L = spike * (.35 + up * 1.1) * (.45 + r() * .9);
+        const nx = Math.cos(a) * .55, ny = sn - 1, m = Math.hypot(nx, ny);
+        px += nx / m * L; py += ny / m * L;
+      }
+      i ? x.lineTo(cx + px, cy + py) : x.moveTo(cx + px, cy + py);
+    }
+    x.closePath();
+  };
+  x.shadowColor = C[3] + '.85)'; x.shadowBlur = 26;
+  outline(80, 98, 78, 46); x.fillStyle = C[2]; x.fill();
+  x.shadowColor = C[1]; x.shadowBlur = 12;
+  outline(70, 86, 56, 42); x.fillStyle = C[1]; x.fill();
+  x.shadowColor = '#fff'; x.shadowBlur = 30; x.fillStyle = C[0];
+  x.beginPath(); x.ellipse(W / 2, H * .64, 58, 70, 0, 0, 7); x.fill();
+  x.fillStyle = '#fff'; x.beginPath(); x.ellipse(W / 2, H * .65, 46, 58, 0, 0, 7); x.fill();
+  const t = new THREE.CanvasTexture(cv2); t.colorSpace = THREE.SRGBColorSpace;
+  return flameCache[k] = t;
+}
+function makeFlame(size = 1) {
+  const m = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false }));
+  m.userData.size = size; m.visible = false; scene.add(m);
+  return m;
+}
+const glowCache = {};
+function glowMat(col, normal) {
+  if (!glowCache[col]) {
+    const c2 = document.createElement('canvas'); c2.width = c2.height = 128;
+    const x = c2.getContext('2d'), g = x.createRadialGradient(64, 64, 0, 64, 64, 64), cc = new THREE.Color(col);
+    const rgb = `${cc.r * 255 | 0},${cc.g * 255 | 0},${cc.b * 255 | 0}`;
+    g.addColorStop(0, '#fff'); g.addColorStop(.3, '#fff'); g.addColorStop(.55, `rgba(${rgb},.85)`); g.addColorStop(1, `rgba(${rgb},0)`);
+    x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+    const t = new THREE.CanvasTexture(c2); t.colorSpace = THREE.SRGBColorSpace;
+    glowCache[col] = t;
+  }
+  return new THREE.SpriteMaterial({ map: glowCache[col], transparent: true, depthWrite: false, blending: normal ? THREE.NormalBlending : THREE.AdditiveBlending });
+}
+const heroFlame = makeFlame(1);
+function superStyle(ch, flame, on) {
+  const u = ch.userData;
   u.hat.visible = !on; u.spikes.visible = on; u.aura.visible = on;
+  if (flame) flame.visible = on;
   if (on) {
     const c = SUPER_COL[S.ss - 1];
-    u.spikeMat.color.set(c); u.spikeMat.emissive.set(c).multiplyScalar(.35); u.auraMat.color.set(c);
+    u.spikeMat.color.set(c); u.spikeMat.emissive.set(c).multiplyScalar(.35);
     u.bolts.visible = S.ss >= 2;
   }
+}
+function applySuperLook() { if (hero) superStyle(hero, heroFlame, superT > 0 && S.ss > 0); }
+// đặt hào quang ngay sau lưng nhân vật (nhìn từ camera), nhấp nháy như lửa
+function placeFlame(fl, ch, s = 1) {
+  if (!fl.visible) return;
+  tmpV.copy(ch.position).sub(camera.position).setY(0).normalize().multiplyScalar(.45 * s).add(ch.position);
+  fl.position.set(tmpV.x, .98 * s + ch.position.y, tmpV.z);
+  const f = Math.floor(time * 14) % 4;
+  fl.material.map = flameTex(S.ss - 1, f); fl.material.needsUpdate = fl.userData.f !== f; fl.userData.f = f;
+  const k = fl.userData.size * s;
+  fl.scale.set(2.05 * k * (1 + Math.sin(time * 23) * .03), 2.55 * k * (1 + Math.sin(time * 17) * .05), 1);
 }
 
 // ---------------- Người giúp ----------------
@@ -529,10 +596,14 @@ function burst(pos, n, kind) {
     if (!m) {
       if (parts.length > 220) return;
       m = kind === 'leaf' ? new THREE.Mesh(leafGeo, new THREE.MeshToonMaterial({ gradientMap: grad, side: THREE.DoubleSide }))
-        : kind === 'gold' ? new THREE.Mesh(coinGeo, toon(0xffd84a, 0x6a5000)) : new THREE.Mesh(chipGeo, toon(0xc9945a));
+        : kind === 'gold' ? new THREE.Mesh(coinGeo, toon(0xffd84a, 0x6a5000))
+        : kind === 'spark' ? new THREE.Mesh(G.sphere, new THREE.MeshBasicMaterial({ color: 0xfff6b0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }))
+        : new THREE.Mesh(chipGeo, toon(0xc9945a));
+      if (kind === 'spark') m.scale.setScalar(.05);
       m.userData.kind = kind; parts.push(m); scene.add(m);
     }
     if (kind === 'leaf') m.material.color.set(LOOK[zone].leaf);
+    if (kind === 'spark') m.material.color.set(S.ss ? SUPER_COL[S.ss - 1] : 0xfff6b0);
     m.visible = true; m.position.copy(pos);
     const a = Math.random() * 6.283, sp = kind === 'leaf' ? .8 + Math.random() * 1.2 : 1.5 + Math.random() * 2;
     m.userData.v = new THREE.Vector3(Math.cos(a) * sp, kind === 'leaf' ? Math.random() * 1.5 : 1.5 + Math.random() * 2, Math.sin(a) * sp);
@@ -730,7 +801,7 @@ function powerUp() {
 }
 function goSuper() {
   if (S.ss <= 0 || superT > 0 || S.energy < E.SUPER_NEED) return;
-  S.energy = 0; superT = E.SUPER_DUR; applySuperLook();
+  S.energy = 0; superT = E.SUPER_DUR; applySuperLook(); skillUsed.fill(0);
   const fl2 = $('flash'); fl2.style.transition = 'none'; fl2.style.opacity = .9;
   requestAnimationFrame(() => { fl2.style.transition = 'opacity .6s'; fl2.style.opacity = 0; });
   camShake = .5; powerUp();
@@ -832,6 +903,142 @@ function showPulls(res) {
   if (best >= 3) { camShake = .3; setTimeout(powerUp, 200); }
 }
 
+// ---------------- Kỹ năng khi biến hình ----------------
+const skillUsed = [0, 0, 0];
+let clones = [], cloneT = 0, cloneAcc = 0, beam = null, bomb = null, pose = null;
+const inward = [];
+function useSkill(i) {
+  if (superT <= 0 || !S.skills[i] || S.ss < E.SKILLS[i].need || skillUsed[i] || beam || bomb) return;
+  skillUsed[i] = 1;
+  floatText(E.SKILLS[i].name + '!', 'skill', tmpV.set(hero.position.x, 2.2, hero.position.z), 0);
+  if (i === 0) skClone(); else if (i === 1) skBeam(); else skBomb();
+}
+document.querySelectorAll('#skillBar button').forEach(b => b.addEventListener('click', () => useSkill(+b.dataset.s)));
+function skClone() {
+  [[TREE_POS.x - 1.1, .95], [TREE_POS.x + .25, 1.2], [TREE_POS.x + 1, -.8]].forEach(([x, z]) => {
+    const c = makeChar(SKIN_LOOK[S.skin] || SKIN_LOOK[0]);
+    c.userData.holder.add(makeTool(S.tool));
+    c.position.set(x, 0, z); c.rotation.y = Math.atan2(TREE_POS.x - x, TREE_POS.z - z);
+    c.scale.setScalar(.85); c.userData.flame = makeFlame(.85);
+    superStyle(c, c.userData.flame, true);
+    scene.add(c); clones.push(c);
+    burst(tmpV.set(x, .8, z), 10, 'spark');
+  });
+  powerUp(); cloneT = 8; cloneAcc = 0;
+}
+function endClones() {
+  clones.forEach(c => { burst(tmpV.copy(c.position).setY(.8), 8, 'spark'); scene.remove(c); scene.remove(c.userData.flame); });
+  clones = [];
+}
+function cloneStrike(c) {
+  const crit = Math.random() < E.critChance(S), d = E.tapDmg(S) * MUL() * (crit ? 5 : 1);
+  c.userData.swing = 0; shake = 1;
+  if (Math.random() < .4) burst(HIT_AT, 2, 'chip');
+  if (crit) floatText('Chí mạng! ' + fmt(d), 'crit', NUM_AT);
+  afterHit(damage(d), false);
+}
+const beamGeo = new THREE.CylinderGeometry(1, 1, 1, 18, 1, true);
+function skBeam() {
+  const col = SUPER_COL[S.ss - 1];
+  const orb = new THREE.Sprite(glowMat(col)); orb.scale.setScalar(.01);
+  const mk = (c, o, add) => new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: false }));
+  const outer = mk(new THREE.Color(col).multiplyScalar(.85), .75), core = mk(0xffffff, .95);
+  const halo = new THREE.Sprite(glowMat(col)); halo.scale.setScalar(.01); scene.add(halo);
+  outer.visible = core.visible = false;
+  scene.add(orb, outer, core);
+  beam = { t: 0, orb, outer, core, halo };
+}
+function skBomb() {
+  const orb = new THREE.Sprite(glowMat(0x2f8fff, true)); orb.scale.setScalar(.01);
+  const ball = new THREE.Mesh(G.sphere, new THREE.MeshBasicMaterial({ color: 0xbfeaff, transparent: true, opacity: .95 }));
+  ball.scale.setScalar(.01); scene.add(orb, ball);
+  bomb = { t: 0, orb, ball };
+}
+const BEAM_FROM = new THREE.Vector3(), BEAM_TO = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+function updateSkills(dt) {
+  if (cloneT > 0) {
+    cloneT -= dt;
+    cloneAcc += dt * clones.length * 2.5;
+    while (cloneAcc >= 1) { cloneAcc--; cloneStrike(clones[Math.floor(Math.random() * clones.length)]); }
+    clones.forEach((c, k) => {
+      const u = c.userData;
+      if (u.swing < 1) u.swing = Math.min(1, u.swing + dt / .2);
+      const s2 = u.swing;
+      u.armR.rotation.x = s2 < .3 ? -.55 - 2.15 * ease(s2 / .3) : s2 < .55 ? -2.7 + 1.55 * ((s2 - .3) / .25) ** 2 : -1.15 + .6 * ease((s2 - .55) / .45);
+      placeFlame(u.flame, c, .85);
+    });
+    if (cloneT <= 0) endClones();
+  }
+  pose = null;
+  if (beam) {
+    const b = beam; b.t += dt;
+    BEAM_TO.set(TREE_POS.x, .95, TREE_POS.z + .1);
+    BEAM_FROM.copy(BEAM_TO).sub(hero.position).setY(0).normalize().multiplyScalar(.45).add(hero.position); BEAM_FROM.y = .72;
+    b.orb.position.copy(BEAM_FROM);
+    pose = 'beam';
+    if (b.t < .9) { b.orb.scale.setScalar(.15 + b.t * .7 + Math.random() * .06); if (Math.random() < dt * 30) inwardSpark(BEAM_FROM, .9); }
+    else {
+      if (!b.hit) {
+        b.hit = true; b.outer.visible = b.core.visible = true; camShake = .7; flash(.7); thunk(.4, .4);
+        const d = E.tapDmg(S) * MUL() * 60;
+        floatText(fmt(d), 'crit', NUM_AT, 0); afterHit(damage(d), true);
+        burst(HIT_AT, 14, 'spark'); burst(LEAF_AT, 10, 'leaf');
+      }
+      const len = BEAM_FROM.distanceTo(BEAM_TO) + .6, k = Math.max(0, 1 - (b.t - 1.5) / .4), r = (.34 + Math.sin(b.t * 60) * .05) * k;
+      b.halo.position.copy(BEAM_TO); b.halo.scale.setScalar((1.8 + Math.sin(b.t * 40) * .2) * k + .01);
+      tmpV.copy(BEAM_TO).sub(BEAM_FROM).normalize();
+      for (const [m, rr] of [[b.outer, r], [b.core, r * .45]]) {
+        m.quaternion.setFromUnitVectors(UP, tmpV); m.scale.set(rr, len, rr); m.renderOrder = rr === r ? 1 : 2;
+        m.position.copy(BEAM_FROM).addScaledVector(tmpV, len / 2);
+      }
+      b.orb.scale.setScalar(.8 * k + .01);
+      if (Math.random() < dt * 40) burst(BEAM_TO, 1, 'spark');
+      if (b.t > 1.9) { scene.remove(b.orb, b.outer, b.core, b.halo); beam = null; }
+    }
+  }
+  if (bomb) {
+    const b = bomb; b.t += dt;
+    if (b.t < 2.2) {
+      pose = 'bomb';
+      const g = ease(b.t / 2.2), y = 1.75 + g * .55;
+      b.orb.position.set(hero.position.x, y, hero.position.z); b.ball.position.copy(b.orb.position);
+      b.orb.scale.setScalar(.2 + g * 2.1); b.ball.scale.setScalar(.05 + g * .55);
+      if (Math.random() < dt * 45) inwardSpark(b.orb.position, 3.5);
+    } else if (b.t < 2.8) {
+      const k = (b.t - 2.2) / .6;
+      b.orb.position.set(hero.position.x + (TREE_POS.x - hero.position.x) * k, 2.3 - 1.3 * k * k, hero.position.z + (TREE_POS.z - hero.position.z) * k);
+      b.ball.position.copy(b.orb.position);
+    } else if (!b.hit) {
+      b.hit = true; camShake = 1.2; flash(1); thunk(.3, .5); powerUp();
+      const d = E.tapDmg(S) * MUL() * 250 + E.dps(S) * MUL() * 30;
+      floatText(fmt(d), 'crit', NUM_AT, 0); afterHit(damage(d), true);
+      burst(tmpV.set(TREE_POS.x, 1, TREE_POS.z), 30, 'spark'); burst(LEAF_AT, 20, 'leaf'); burst(HIT_AT, 14, 'chip');
+      b.ball.material.blending = THREE.AdditiveBlending; b.ball.material.color.set(0xbfeeff);
+    } else {
+      const k = (b.t - 2.8) / .7;
+      b.ball.scale.setScalar(.8 + k * 3.5); b.ball.material.opacity = Math.max(0, .8 * (1 - k)); b.orb.scale.setScalar(Math.max(.01, 3.2 * (1 - k)));
+      if (k >= 1) { scene.remove(b.orb, b.ball); bomb = null; }
+    }
+  }
+  for (let i = inward.length - 1; i >= 0; i--) {
+    const p = inward[i]; p.t += dt * 2.2;
+    p.m.position.lerpVectors(p.from, p.to, ease(Math.min(1, p.t)));
+    if (p.t >= 1) { scene.remove(p.m); inward.splice(i, 1); }
+  }
+}
+const sparkMat = new THREE.MeshBasicMaterial({ color: 0xdff6ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+function inwardSpark(to, r) {
+  if (inward.length > 60) return;
+  const m = new THREE.Mesh(G.sphere, sparkMat); m.scale.setScalar(.04);
+  const a = Math.random() * 6.283, b = Math.random() * 3;
+  const from = new THREE.Vector3(to.x + Math.cos(a) * r, Math.max(.1, to.y - r + b), to.z + Math.sin(a) * r);
+  m.position.copy(from); scene.add(m); inward.push({ m, from, to: to.clone(), t: 0 });
+}
+function flash(o) {
+  const f = $('flash'); f.style.transition = 'none'; f.style.opacity = o;
+  requestAnimationFrame(() => { f.style.transition = 'opacity .6s'; f.style.opacity = 0; });
+}
+
 // ---------------- Cửa hàng ----------------
 let tab = 'hand', qty = 1;
 const ICON = {
@@ -879,6 +1086,12 @@ function renderShop() {
       const n = E.SUPER[S.ss];
       h += item('ss', 'bolt', hex(SUPER_COL[S.ss]), 'Siêu Tiều Phu cấp ' + (S.ss + 1), (S.ss ? `Đang ở cấp ${S.ss}. ` : 'Chặt đủ ' + E.SUPER_NEED + ' nhát để nạp, rồi bấm nút Siêu. ') + `Bộc phát ×${n.mult} sát thương trong ${E.SUPER_DUR} giây`, S.ss ? 'Nâng' : 'Mở', n.cost, '', true);
     } else h += item(null, 'bolt', hex(SUPER_COL[3]), 'Siêu Tiều Phu cấp 4 · tối đa', `Bộc phát ×${E.SUPER[3].mult} sát thương trong ${E.SUPER_DUR} giây`, '', 0, 'cur');
+    h += '<div class="sec">Kỹ năng khi biến hình</div>';
+    E.SKILLS.forEach((k, i) => {
+      if (S.skills[i]) h += item(null, 'bolt', hex(SUPER_COL[k.need]), k.name + ' · đã học', k.desc + '. Mỗi lần biến hình dùng được 1 lần', '', 0, 'cur');
+      else if (S.ss < k.need) h += item(null, 'lock', '#d8ccb4', k.name, `Cần Siêu Tiều Phu cấp ${k.need} · ${k.cost} vàng`, '', 0, 'lock');
+      else h += item('kn' + i, 'bolt', hex(SUPER_COL[k.need]), k.name, k.desc, 'Học', k.cost, '', true);
+    });
     h += `<div class="sec">Skin · đang được +${Math.round((E.skinMult(S) - 1) * 100)}% sát thương</div>`;
     E.SKINS.map((k, i) => [k, i]).sort((a, b) => a[0].cost - b[0].cost).forEach(([k, i]) => {
       const col = hex(SKIN_LOOK[i].shirt), desc = k.bonus ? `+${Math.round(k.bonus * 100)}% sát thương mãi mãi khi sở hữu` : 'Bộ đồ ban đầu';
@@ -924,6 +1137,10 @@ function buy(a) {
     const i = +a.slice(2), k = E.SKINS[i]; if (S.skins[i] || S.gold < k.cost) return;
     S.gold -= k.cost; S.skins[i] = 1; S.skin = i; buildHero();
     showBanner(k.name + '<small>+' + Math.round(k.bonus * 100) + '% sát thương</small>'); chime(760);
+  }
+  else if (a.startsWith('kn')) {
+    const i = +a.slice(2), k = E.SKILLS[i]; if (S.skills[i] || S.gold < k.cost || S.ss < k.need) return;
+    S.gold -= k.cost; S.skills[i] = 1; showBanner(k.name + '<small>Biến hình rồi bấm nút kỹ năng để dùng</small>'); chime(900);
   }
   else if (a.startsWith('we')) { S.skin = +a.slice(2); buildHero(); }
   else if (a === 'g1' || a === 'g10') {
@@ -979,6 +1196,12 @@ function hudNow() {
   sb.classList.toggle('ready', superT <= 0 && S.energy >= E.SUPER_NEED);
   sb.classList.toggle('active', superT > 0);
   sb.firstChild.textContent = superT > 0 ? Math.ceil(superT) + 's' : 'SIÊU';
+  let anyS = false;
+  document.querySelectorAll('#skillBar button').forEach(b => {
+    const i = +b.dataset.s, ok = superT > 0 && S.skills[i] && S.ss >= E.SKILLS[i].need;
+    b.hidden = !ok; b.disabled = !!skillUsed[i] || !!beam || !!bomb; anyS ||= ok;
+  });
+  $('skillBar').hidden = !anyS;
 }
 
 // ---------------- Menu ----------------
@@ -1047,6 +1270,7 @@ function frame(now) {
     if (autoAcc > 3) autoAcc = 0;
   }
   updateEvents(dt);
+  updateSkills(dt);
   if (superT > 0) {
     superT -= dt;
     const a = hero.userData;
@@ -1054,13 +1278,17 @@ function frame(now) {
     a.aura.children.forEach((m, k) => { if (m.isMesh) m.scale.y = 1.8 + Math.sin(time * 14 + k * 2) * .25; });
     a.auraMat.opacity = .26 + Math.sin(time * 20) * .08;
     if (a.bolts.visible) a.bolts.children.forEach(b => { if (Math.random() < .35) { b.position.set((Math.random() - .5), .3 + Math.random() * 1.4, (Math.random() - .5)); b.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3); } b.visible = Math.random() < .6; });
-    if (superT <= 0) { superT = 0; applySuperLook(); }
+    if (superT <= 0) { superT = 0; applySuperLook(); if (clones.length) { cloneT = 0; endClones(); } }
   }
   // vung tay
   const u = hero.userData;
   if (u.swing < 1) u.swing = Math.min(1, u.swing + dt / .2);
   const s = u.swing, IDLE = -.55, UP = -2.7, DOWN = -1.15;
   u.armR.rotation.x = s < .3 ? IDLE + (UP - IDLE) * ease(s / .3) : s < .55 ? UP + (DOWN - UP) * ((s - .3) / .25) ** 2 : DOWN + (IDLE - DOWN) * ease((s - .55) / .45);
+  if (pose === 'beam') { u.armR.rotation.x = -1.45; u.armL.rotation.x = -1.45; u.armL.rotation.z = .25; }
+  else if (pose === 'bomb') { u.armR.rotation.x = -3; u.armL.rotation.x = -3; u.armL.rotation.z = 0; }
+  else { u.armL.rotation.x = 0; u.armL.rotation.z = -.25; }
+  placeFlame(heroFlame, hero);
   u.head.rotation.z = Math.sin(time * 2) * .04;
   hero.position.y = Math.abs(Math.sin(time * 2.4)) * .015;
   if (u.tool?.userData.spin) u.tool.userData.spin.rotation.y += dt * 12;
@@ -1109,7 +1337,8 @@ function frame(now) {
     if (!m.visible) continue;
     const v = m.userData.v;
     m.userData.life -= dt;
-    if (m.userData.kind === 'leaf') { v.y -= 2.2 * dt; v.multiplyScalar(1 - dt * 1.8); m.position.x += Math.sin(time * 5 + m.id) * dt * .4; }
+    if (m.userData.kind === 'spark') { v.multiplyScalar(1 - dt * 2.5); v.y += dt * 1.5; }
+    else if (m.userData.kind === 'leaf') { v.y -= 2.2 * dt; v.multiplyScalar(1 - dt * 1.8); m.position.x += Math.sin(time * 5 + m.id) * dt * .4; }
     else v.y -= 9 * dt;
     m.position.addScaledVector(v, dt);
     if (m.position.y < .02) { m.position.y = .02; v.set(0, 0, 0); }

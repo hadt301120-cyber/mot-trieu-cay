@@ -16,16 +16,16 @@ export const ZONES = [
 
 export const TOOLS = [
   { name: 'Tay không',         cost: 0,      dmg: 1 },
-  { name: 'Rìu đá',            cost: 80,     dmg: 6 },
-  { name: 'Rìu sắt',           cost: 4e3,    dmg: 60 },
-  { name: 'Cưa tay',           cost: 1.2e5,  dmg: 600 },
-  { name: 'Cưa máy',           cost: 4e6,    dmg: 7000 },
-  { name: 'Máy gặt khổng lồ',  cost: 1.5e8,  dmg: 9e4 },
-  { name: 'Rìu gió thần',      cost: 6e9,    dmg: 1.2e6 },
-  { name: 'Kiếm ánh trăng',    cost: 2.5e11, dmg: 1.6e7 },
-  { name: 'Búa sấm sét',       cost: 1e13,   dmg: 2.2e8 },
-  { name: 'Lưỡi hái thiên hà', cost: 4e14,   dmg: 3e9 },
-  { name: 'Rìu vũ trụ',        cost: 1.6e16, dmg: 4e10 },
+  { name: 'Rìu đá',            cost: 80,     dmg: 4.5 },
+  { name: 'Rìu sắt',           cost: 4e3,    dmg: 45 },
+  { name: 'Cưa tay',           cost: 1.2e5,  dmg: 450 },
+  { name: 'Cưa máy',           cost: 4e6,    dmg: 5250 },
+  { name: 'Máy gặt khổng lồ',  cost: 1.5e8,  dmg: 6.75e4 },
+  { name: 'Rìu gió thần',      cost: 6e9,    dmg: 9e5 },
+  { name: 'Kiếm ánh trăng',    cost: 2.5e11, dmg: 1.2e7 },
+  { name: 'Búa sấm sét',       cost: 1e13,   dmg: 1.65e8 },
+  { name: 'Lưỡi hái thiên hà', cost: 4e14,   dmg: 2.25e9 },
+  { name: 'Rìu vũ trụ',        cost: 1.6e16, dmg: 3e10 },
 ];
 export const TOOL_MAX = 10;
 
@@ -71,7 +71,7 @@ export const CHARS = [
   { name: 'Sora Thiên Hà',   r: 'UR',  type: 'all',  v: 1 },
 ];
 export const RARITY = { N: .505, R: .3, SR: .15, SSR: .04, UR: .005 };
-export const PULL = 50, PULL10 = 450, PITY = 60, MAX_STAR = 5;
+export const PULL = 100, PULL10 = 900, PITY = 60, MAX_STAR = 5;
 export const starMult = st => st ? 1 + .5 * (st - 1) : 0;
 export function charBonus(s, type) {
   let b = 0;
@@ -100,7 +100,7 @@ export function pull(s, n, rnd = Math.random) {
 
 export const fresh = () => ({
   gold: 0, auto: 0, ss: 0, energy: 0, skins: [1, 0, 0, 0, 0, 0, 0], skin: 0, zoneMax: 0,
-  chars: CHARS.map(() => 0), comp: -1, pity: 0,
+  chars: CHARS.map(() => 0), comp: -1, pity: 0, skills: [0, 0, 0],
   boss: 0, bossMax: 0, kings: 0, kingAt: 0, won1: false,
   wood: 0, trees: 0, total: 0, cur: ZONES[0].hp,
   tool: 0, tl: TOOLS.map(() => 0), hand: 0, crit: 0,
@@ -109,14 +109,14 @@ export const fresh = () => ({
 // bản lưu cũ có thể thiếu phần tử ở các mảng mới thêm
 export function upgrade(s) {
   const f = fresh();
-  for (const k of ['tl', 'helpers', 'skins', 'chars']) { const a = f[k]; (s[k] || []).forEach((v, i) => { if (i < a.length) a[i] = v; }); s[k] = a; }
+  for (const k of ['tl', 'helpers', 'skins', 'chars', 'skills']) { const a = f[k]; (s[k] || []).forEach((v, i) => { if (i < a.length) a[i] = v; }); s[k] = a; }
   return s;
 }
 
 export const zoneOf = s => { let z = 0; ZONES.forEach((Z, i) => { if (s.trees >= Z.at) z = i; }); return z; };
 
 // Sức tay
-export const handMult = s => 1 + 0.3 * s.hand;
+export const handMult = s => 1 + 0.2 * s.hand;
 export const handCost = s => Math.round(12 * 1.3 ** s.hand);
 export const gloveName = l => GLOVES[Math.min(GLOVES.length - 1, Math.floor(l / 8))];
 // Chí mạng
@@ -124,7 +124,7 @@ export const CRIT_MAX = 15;
 export const critChance = s => Math.min(.9, 0.04 + 0.03 * s.crit + charBonus(s, 'crit'));
 export const critCost = s => Math.round(150 * 2.6 ** s.crit);
 // Dụng cụ (tối đa cấp 10)
-export const toolMult = l => 1 + 0.35 * l;
+export const toolMult = l => 1 + 0.25 * l;
 export const toolUpCost = (s, i = s.tool) => Math.round(Math.max(15, TOOLS[i].cost * 0.3) * 1.42 ** s.tl[i]);
 export const skinMult = s => 1 + SKINS.reduce((a, k, i) => a + (s.skins[i] ? k.bonus : 0), 0);
 export const tapBase = s => TOOLS[s.tool].dmg * toolMult(s.tl[s.tool]) * handMult(s);
@@ -139,12 +139,18 @@ export const goldMult = s => 1 + charBonus(s, 'gold');
 
 // Hoá Siêu Tiều Phu
 export const SUPER = [
-  { cost: 10,  mult: 3 },
-  { cost: 60,  mult: 6 },
-  { cost: 250, mult: 12 },
-  { cost: 900, mult: 25 },
+  { cost: 10,  mult: 2 },
+  { cost: 60,  mult: 3 },
+  { cost: 250, mult: 5 },
+  { cost: 900, mult: 8 },
 ];
 export const SUPER_DUR = 15, SUPER_NEED = 80;
+// Kỹ năng chỉ dùng được khi đang biến hình, mỗi lần biến hình dùng mỗi kỹ năng một lần
+export const SKILLS = [
+  { name: 'Phân Thân',          cost: 40,  need: 1, desc: '3 phân thân cùng chặt trong 8 giây' },
+  { name: 'Chưởng Năng Lượng',  cost: 150, need: 2, desc: 'Luồng năng lượng gây sát thương bằng 60 nhát' },
+  { name: 'Quả Cầu Nguyên Khí', cost: 500, need: 3, desc: 'Quả cầu khổng lồ gây sát thương bằng 250 nhát' },
+];
 // Tự chặt
 export const AUTO_MAX = 15;
 export const autoRate = s => .6 * s.auto;

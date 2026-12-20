@@ -29,7 +29,8 @@ export const TOOLS = [
 ];
 export const TOOL_MAX = 10;
 
-export const GLOVES = ['Tay trần', 'Găng vải', 'Găng da', 'Găng thép', 'Găng sấm sét', 'Găng ánh sao'];
+export const GLOVES = ['Tay trần', 'Găng vải', 'Găng da', 'Găng thép', 'Găng sấm sét', 'Găng ánh sao', 'Găng rồng', 'Găng pha lê', 'Găng mặt trời', 'Găng thiên hà', 'Găng thần thoại', 'Găng vô cực'];
+export const HAND_MAX = 100;
 
 export const HELPERS = [
   { name: 'Tiều phu',          cost: 50,     dps: 8 },
@@ -53,6 +54,7 @@ export const SKINS = [
   { name: 'Phi hành gia',     cost: 1000, bonus: .5 },
   { name: 'Thần mặt trời',    cost: 2500, bonus: .8 },
   { name: 'Lợn con',          cost: 10,   bonus: .03 },
+  { name: 'Thỏ Lợn',          cost: 6000, bonus: 1.5 },
 ];
 
 // Bạn đồng hành từ gacha. type: tap (sát thương chặt), dps (người giúp), wood, gold, crit, all
@@ -101,7 +103,7 @@ export function pull(s, n, rnd = Math.random) {
 export const fresh = () => ({
   gold: 0, auto: 0, ss: 0, energy: 0, skins: [1, 0, 0, 0, 0, 0, 0], skin: 0, zoneMax: 0,
   chars: CHARS.map(() => 0), comp: -1, pity: 0, skills: [0, 0, 0],
-  boss: 0, bossMax: 0, kings: 0, kingAt: 0, won1: false,
+  boss: 0, bossMax: 0, kings: 0, kingAt: 0, won1: false, beat: BOSSES.map(() => 0),
   wood: 0, trees: 0, total: 0, cur: ZONES[0].hp,
   tool: 0, tl: TOOLS.map(() => 0), hand: 0, crit: 0,
   helpers: HELPERS.map(() => 0), won: false, t: Date.now(),
@@ -109,7 +111,9 @@ export const fresh = () => ({
 // bản lưu cũ có thể thiếu phần tử ở các mảng mới thêm
 export function upgrade(s) {
   const f = fresh();
-  for (const k of ['tl', 'helpers', 'skins', 'chars', 'skills']) { const a = f[k]; (s[k] || []).forEach((v, i) => { if (i < a.length) a[i] = v; }); s[k] = a; }
+  for (const k of ['tl', 'helpers', 'skins', 'chars', 'skills', 'beat']) { const a = f[k]; (s[k] || []).forEach((v, i) => { if (i < a.length) a[i] = v; }); s[k] = a; }
+  // boss mốc 10.000 kiểu cũ không còn nữa
+  if (s.boss > 0 && bossAt(s.kingAt) < 0) { s.boss = s.bossMax = 0; }
   return s;
 }
 
@@ -118,7 +122,8 @@ export const zoneOf = s => { let z = 0; ZONES.forEach((Z, i) => { if (s.trees >=
 // Sức tay
 export const handMult = s => 1 + 0.2 * s.hand;
 export const handCost = s => Math.round(12 * 1.3 ** s.hand);
-export const gloveName = l => GLOVES[Math.min(GLOVES.length - 1, Math.floor(l / 8))];
+export const gloveTier = l => Math.min(GLOVES.length - 1, Math.floor(l / 9));
+export const gloveName = l => GLOVES[gloveTier(l)];
 // Chí mạng
 export const CRIT_MAX = 15;
 export const critChance = s => Math.min(.9, 0.04 + 0.03 * s.crit + charBonus(s, 'crit'));
@@ -158,14 +163,24 @@ export const autoCost = s => Math.round(150 * 2.4 ** s.auto);
 // hệ số tạm thời từ sự kiện (mưa gỗ)
 export const mods = { wood: 1 };
 
-// Vua Cây: cứ mỗi 10.000 cây lại chặn đường, máu bằng 1.000 cây của vùng đó
-export const BOSS_EVERY = 1e4, BOSS_TREES = 1000;
-export const bossReward = s => { const z = zoneOf(s); return { wood: ZONES[z].wood * 800 * woodMult(s), gold: (3 + z) * goldMult(s) }; };
-const nextGate = s => (Math.floor(s.trees / BOSS_EVERY) + 1) * BOSS_EVERY;
+// Boss chặn đường ở các mốc 100, 1.000, 10.000… Máu tính theo sức người chơi thường có ở mốc đó
+// (khoảng 5 phút đánh liên tục), nên phải nâng cấp thêm mới hạ nhanh được.
+export const BOSSES = [
+  { at: 100,  name: 'Cây Lão Già',     hp: 2e3,  gold: 15 },
+  { at: 1e3,  name: 'Vua Thông',       hp: 6e4,  gold: 40 },
+  { at: 1e4,  name: 'Thần Tre',        hp: 2e5,  gold: 80 },
+  { at: 1e5,  name: 'Ma Cây Tuyết',    hp: 6e6,  gold: 150 },
+  { at: 1e6,  name: 'Nữ Hoàng Hoa',    hp: 2e10,  gold: 300 },
+  { at: 1e7,  name: 'Chúa Tể Núi Lửa', hp: 3.5e12,  gold: 600 },
+  { at: 1e8,  name: 'Cây Thế Giới',    hp: 2.5e14,  gold: 1500 },
+];
+export const bossAt = n => BOSSES.findIndex(b => b.at === n);
+export const curBoss = s => BOSSES[bossAt(s.kingAt)];
+export const bossReward = s => { const i = Math.max(0, bossAt(s.kingAt)), z = zoneOf(s); return { wood: ZONES[z].wood * 3000 * woodMult(s), gold: BOSSES[i].gold * goldMult(s) }; };
+const nextGate = s => { const b = BOSSES.find((b, i) => b.at > s.trees && !s.beat[i]); return b ? b.at : Infinity; };
 function gate(s) {
-  if (s.trees > 0 && s.trees % BOSS_EVERY === 0 && s.kingAt !== s.trees) {
-    s.kingAt = s.trees; s.boss = s.bossMax = ZONES[zoneOf(s)].hp * BOSS_TREES; return true;
-  }
+  const i = bossAt(s.trees);
+  if (i >= 0 && !s.beat[i] && s.boss <= 0) { s.kingAt = s.trees; s.boss = s.bossMax = BOSSES[i].hp; return true; }
   return false;
 }
 
@@ -176,6 +191,7 @@ export function hit(s, d) {
     if (s.boss > 0) {
       if (d < s.boss) { s.boss -= d; break; }
       d -= s.boss; s.boss = 0; s.kings++;
+      const bi = bossAt(s.kingAt); if (bi >= 0) s.beat[bi] = 1;
       const r = bossReward(s); s.wood += r.wood; s.gold += r.gold;
       continue;
     }

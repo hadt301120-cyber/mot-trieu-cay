@@ -114,6 +114,7 @@ export function upgrade(s) {
   for (const k of ['tl', 'helpers', 'skins', 'chars', 'skills', 'beat']) { const a = f[k]; (s[k] || []).forEach((v, i) => { if (i < a.length) a[i] = v; }); s[k] = a; }
   // boss mốc 10.000 kiểu cũ không còn nữa
   if (s.boss > 0 && bossAt(s.kingAt) < 0) { s.boss = s.bossMax = 0; }
+  if (s.boss > 0 && !(s.bossT > 0)) s.bossT = BOSS_TIME;
   return s;
 }
 
@@ -150,29 +151,29 @@ export const SUPER = [
   { cost: 900, mult: 8 },
 ];
 export const SUPER_DUR = 15, SUPER_NEED = 80;
-// Kỹ năng chỉ dùng được khi đang biến hình, mỗi lần biến hình dùng mỗi kỹ năng một lần
+// Kỹ năng mua bằng vàng, dùng bất cứ lúc nào, hồi chiêu theo giây (cd)
 export const SKILLS = [
-  { name: 'Phân Thân',          cost: 40,  need: 1, desc: '3 phân thân cùng chặt trong 8 giây' },
-  { name: 'Chưởng Năng Lượng',  cost: 150, need: 2, desc: 'Luồng năng lượng gây sát thương bằng 60 nhát' },
-  { name: 'Quả Cầu Nguyên Khí', cost: 500, need: 3, desc: 'Quả cầu khổng lồ gây sát thương bằng 250 nhát' },
+  { name: 'Phân Thân',          cost: 40,  cd: 30, desc: '3 phân thân cùng chặt trong 8 giây' },
+  { name: 'Chưởng Năng Lượng',  cost: 150, cd: 45, desc: 'Luồng năng lượng gây sát thương bằng 60 nhát' },
+  { name: 'Quả Cầu Nguyên Khí', cost: 500, cd: 90, desc: 'Quả cầu khổng lồ gây sát thương bằng 250 nhát' },
 ];
 // Tự chặt
 export const AUTO_MAX = 15;
 export const autoRate = s => .6 * s.auto;
-export const autoCost = s => Math.round(150 * 2.4 ** s.auto);
+export const autoCost = s => Math.round(50 * 1.8 ** s.auto);
 // hệ số tạm thời từ sự kiện (mưa gỗ)
 export const mods = { wood: 1 };
 
 // Boss chặn đường ở các mốc 100, 1.000, 10.000… Máu tính theo sức người chơi thường có ở mốc đó
-// (khoảng 5 phút đánh liên tục), nên phải nâng cấp thêm mới hạ nhanh được.
+// (khoảng 100 giây đánh liên tục) mà chỉ có 60 giây, nên thường phải thua vài lần, nâng cấp thêm mới qua được.
 export const BOSSES = [
-  { at: 100,  name: 'Cây Lão Già',     hp: 2e3,  gold: 15 },
-  { at: 1e3,  name: 'Vua Thông',       hp: 6e4,  gold: 40 },
-  { at: 1e4,  name: 'Thần Tre',        hp: 2e5,  gold: 80 },
-  { at: 1e5,  name: 'Ma Cây Tuyết',    hp: 6e6,  gold: 150 },
-  { at: 1e6,  name: 'Nữ Hoàng Hoa',    hp: 2e10,  gold: 300 },
-  { at: 1e7,  name: 'Chúa Tể Núi Lửa', hp: 3.5e12,  gold: 600 },
-  { at: 1e8,  name: 'Cây Thế Giới',    hp: 2.5e14,  gold: 1500 },
+  { at: 100,  name: 'Cây Lão Già',     hp: 1e3,  gold: 15 },
+  { at: 1e3,  name: 'Vua Thông',       hp: 2.2e4,  gold: 40 },
+  { at: 1e4,  name: 'Thần Tre',        hp: 7e4,  gold: 80 },
+  { at: 1e5,  name: 'Ma Cây Tuyết',    hp: 1.9e6,  gold: 150 },
+  { at: 1e6,  name: 'Nữ Hoàng Hoa',    hp: 7e9,  gold: 300 },
+  { at: 1e7,  name: 'Chúa Tể Núi Lửa', hp: 1.2e12,  gold: 600 },
+  { at: 1e8,  name: 'Cây Thế Giới',    hp: 4e13,  gold: 1500 },
 ];
 export const bossAt = n => BOSSES.findIndex(b => b.at === n);
 export const curBoss = s => BOSSES[bossAt(s.kingAt)];
@@ -180,15 +181,26 @@ export const bossReward = s => { const i = Math.max(0, bossAt(s.kingAt)), z = zo
 const nextGate = s => { const b = BOSSES.find((b, i) => b.at > s.trees && !s.beat[i]); return b ? b.at : Infinity; };
 function gate(s) {
   const i = bossAt(s.trees);
-  if (i >= 0 && !s.beat[i] && s.boss <= 0) { s.kingAt = s.trees; s.boss = s.bossMax = BOSSES[i].hp; return true; }
+  if (i >= 0 && !s.beat[i] && s.boss <= 0) { s.kingAt = s.trees; s.boss = s.bossMax = BOSSES[i].hp; s.bossT = BOSS_TIME; return true; }
   return false;
 }
 
 // Gây sát thương. Vua Cây nhận đòn trước; phần dư chặt các cây tiếp theo. Trả về số cây đổ.
-export function hit(s, d) {
+// Hết giờ đánh boss: quay về mốc trước đó (boss 100 thì về 0 cây). Gỗ và nâng cấp vẫn giữ.
+export const BOSS_TIME = 60;
+export function bossFail(s) {
+  const i = bossAt(s.kingAt);
+  s.trees = i > 0 ? BOSSES[i - 1].at : 0;
+  s.boss = s.bossMax = 0; s.bossT = 0; s.fails = (s.fails || 0) + 1;
+  s.cur = ZONES[zoneOf(s)].hp;
+}
+
+// noBoss: dừng lại khi gặp boss (dùng cho lúc vắng mặt, boss phải tự đánh)
+export function hit(s, d, noBoss) {
   let felled = 0;
   while (d > 0) {
     if (s.boss > 0) {
+      if (noBoss) break;
       if (d < s.boss) { s.boss -= d; break; }
       d -= s.boss; s.boss = 0; s.kings++;
       const bi = bossAt(s.kingAt); if (bi >= 0) s.beat[bi] = 1;

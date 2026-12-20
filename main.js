@@ -74,7 +74,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(46, 1, .1, 220);
 const CAM_LOOK = new THREE.Vector3(.6, 2.7, -1.6);
-let camX = -.6;
+let camX = -.6, camY = 6;
 
 // vật liệu toon 3 bậc sáng, giống tranh vẽ tay
 const grad = new THREE.DataTexture(new Uint8Array([95, 175, 255]), 3, 1, THREE.RedFormat);
@@ -428,7 +428,7 @@ let hero = null;
 function buildHero() {
   if (hero) scene.remove(hero);
   hero = makeChar(SKIN_LOOK[S.skin] || SKIN_LOOK[0]);
-  hero.position.set(.1, 0, -.15);
+  hero.position.set(.1, 0, -.15); hero.rotation.order = "YXZ";
   hero.rotation.y = Math.atan2(TREE_POS.x - hero.position.x, TREE_POS.z - hero.position.z) - .7;
   scene.add(hero);
   setToolMesh(); updateGlove(); applySuperLook();
@@ -495,7 +495,7 @@ function superStyle(ch, flame, on) {
   u.hat.visible = !on; u.spikes.visible = on; u.aura.visible = on;
   if (flame) flame.visible = on;
   if (on) {
-    const c = SUPER_COL[S.ss - 1];
+    const c = SUPER_COL[Math.max(0, S.ss - 1)];
     u.spikeMat.color.set(c); u.spikeMat.emissive.set(c).multiplyScalar(.35);
     u.bolts.visible = S.ss >= 2;
   }
@@ -691,13 +691,28 @@ function strike(manual) {
   const crit = Math.random() < E.critChance(S);
   const d = E.tapDmg(S) * MUL() * (crit ? 5 : 1);
   const felled = damage(d);
-  const u = hero.userData; u.swing = u.swing < .5 ? .3 : 0;
-  shake = 1;
+  const u = hero.userData;
+  if (u.imp) impact(u.imp); // cú trước chưa kịp chạm thì cho chạm luôn
+  u.swing = u.swing < .5 ? .3 : 0; u.imp = { crit, manual, d };
   if (S.ss > 0 && superT <= 0) S.energy = Math.min(E.SUPER_NEED, S.energy + 1);
-  if (manual || crit || Math.random() < .3) { burst(HIT_AT, crit ? 6 : 3, 'chip'); burst(LEAF_AT, crit ? 5 : 2, 'leaf'); }
-  if (manual || crit) floatText((crit ? 'Chí mạng! ' : '') + fmt(d), crit ? 'crit' : '', NUM_AT);
-  thunk(crit ? .8 : 1 + Math.random() * .15, manual ? .25 : .08);
   afterHit(felled, manual);
+}
+// lúc lưỡi rìu chạm cây: cây giật mạnh, vụn gỗ văng, loé sáng, khựng hình một chút
+const hitFx = new THREE.Sprite(glowMat(0xffe9a8)); hitFx.visible = false; scene.add(hitFx);
+let hitFxT = 1, punch = 0, punchT = 0;
+function impact(o) {
+  const u = hero.userData; u.imp = null;
+  const { crit, manual, d } = o;
+  shake = 1; punch = crit ? 1.7 : manual ? 1 : .45; punchT = 0;
+  if (manual || crit || Math.random() < .3) { burst(HIT_AT, crit ? 14 : manual ? 8 : 3, 'chip'); burst(LEAF_AT, crit ? 9 : manual ? 4 : 2, 'leaf'); }
+  if (manual || crit) {
+    hitFxT = 0; hitFx.userData.s = crit ? 2.2 : 1.2; hitFx.material.color.set(crit ? 0xffb347 : 0xffffff);
+    camShake = Math.max(camShake, crit ? .4 : .14);
+    u.hold = crit ? .08 : .045;
+    if (crit) { burst(HIT_AT, 8, 'spark'); flash(.25); }
+    floatText((crit ? 'Chí mạng! ' : '') + fmt(d), crit ? 'crit' : '', NUM_AT);
+  }
+  thunk(crit ? .7 : .95 + Math.random() * .15, manual ? .3 : .08);
 }
 function tap(e) {
   e.preventDefault();
@@ -815,7 +830,7 @@ function powerUp() {
 }
 function goSuper() {
   if (S.ss <= 0 || superT > 0 || S.energy < E.SUPER_NEED) return;
-  S.energy = 0; superT = E.SUPER_DUR; applySuperLook(); skillUsed.fill(0);
+  S.energy = 0; superT = E.SUPER_DUR; applySuperLook();
   const fl2 = $('flash'); fl2.style.transition = 'none'; fl2.style.opacity = .9;
   requestAnimationFrame(() => { fl2.style.transition = 'opacity .6s'; fl2.style.opacity = 0; });
   camShake = .5; powerUp();
@@ -845,7 +860,7 @@ function syncKing() {
   if (S.boss > 0 && !king) {
     king = makeKing(); king.position.copy(TREE_POS); king.position.x += .45; king.scale.setScalar(.01); king.userData.g = 0; scene.add(king);
     if (mainTree) mainTree.visible = false;
-    showBanner('Boss: ' + E.curBoss(S).name + '!<small>Mốc ' + fmt(S.kingAt) + ' cây · hạ nó mới chặt tiếp được</small>'); camShake = .6; chime(330); powerUp();
+    showBanner('Boss: ' + E.curBoss(S).name + '!<small>Mốc ' + fmt(S.kingAt) + ' cây · hạ trong ' + E.BOSS_TIME + ' giây, thua là về mốc trước</small>'); camShake = .6; chime(330); powerUp();
   } else if (S.boss <= 0 && king) {
     const f = king; f.userData.t = 0; f.userData.dir = 1; falling.push(f); king = null; scene.remove(f.userData.flame);
     if (mainTree) mainTree.visible = true;
@@ -853,6 +868,15 @@ function syncKing() {
     burst(tmpV.set(TREE_POS.x, 1.2, TREE_POS.z + .5), 18, 'gold');
     showBanner('Hạ ' + (E.BOSSES[E.bossAt(S.kingAt)]?.name || 'boss') + '!<small>+' + fmt(r.wood) + ' gỗ, +' + fmt(r.gold) + ' vàng</small>'); chime(880); camShake = .8; flash(.6);
   }
+}
+function bossLost() {
+  const name = E.curBoss(S)?.name || 'boss';
+  E.bossFail(S);
+  if (king) { burst(tmpV.set(TREE_POS.x, 1.2, TREE_POS.z + .3), 16, 'leaf'); scene.remove(king, king.userData.flame); king = null; }
+  if (mainTree) mainTree.visible = true;
+  setZone(E.zoneOf(S)); renderShop(); save();
+  showBanner('Hết giờ!<small>Thua ' + name + ', quay về mốc ' + fmt(S.trees) + ' cây</small>');
+  camShake = .5; thunk(.3, .5); chime(180);
 }
 function winModal(t, p) { $('winT').textContent = t; $('winP').textContent = p; $('mWin').hidden = false; chime(440); }
 
@@ -920,12 +944,12 @@ function showPulls(res) {
 }
 
 // ---------------- Kỹ năng khi biến hình ----------------
-const skillUsed = [0, 0, 0];
+const skillCd = [0, 0, 0];
 let clones = [], cloneT = 0, cloneAcc = 0, beam = null, bomb = null, pose = null;
 const inward = [];
 function useSkill(i) {
-  if (superT <= 0 || !S.skills[i] || S.ss < E.SKILLS[i].need || skillUsed[i] || beam || bomb) return;
-  skillUsed[i] = 1;
+  if (!S.skills[i] || skillCd[i] > 0 || beam || bomb) return;
+  skillCd[i] = E.SKILLS[i].cd;
   floatText(E.SKILLS[i].name + '!', 'skill', tmpV.set(hero.position.x, 2.2, hero.position.z), 0);
   if (i === 0) skClone(); else if (i === 1) skBeam(); else skBomb();
 }
@@ -955,7 +979,7 @@ function cloneStrike(c) {
 }
 const beamGeo = new THREE.CylinderGeometry(1, 1, 1, 18, 1, true);
 function skBeam() {
-  const col = SUPER_COL[S.ss - 1];
+  const col = SUPER_COL[Math.max(0, S.ss - 1)];
   const orb = new THREE.Sprite(glowMat(col)); orb.scale.setScalar(.01);
   const mk = (c, o, add) => new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: false }));
   const outer = mk(new THREE.Color(col).multiplyScalar(.85), .75), core = mk(0xffffff, .95);
@@ -972,6 +996,7 @@ function skBomb() {
 }
 const BEAM_FROM = new THREE.Vector3(), BEAM_TO = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 function updateSkills(dt) {
+  for (let i = 0; i < 3; i++) skillCd[i] = Math.max(0, skillCd[i] - dt);
   if (cloneT > 0) {
     cloneT -= dt;
     cloneAcc += dt * clones.length * 2.5;
@@ -1104,11 +1129,11 @@ function renderShop() {
       const n = E.SUPER[S.ss];
       h += item('ss', 'bolt', hex(SUPER_COL[S.ss]), 'Siêu Tiều Phu cấp ' + (S.ss + 1), (S.ss ? `Đang ở cấp ${S.ss}. ` : 'Chặt đủ ' + E.SUPER_NEED + ' nhát để nạp, rồi bấm nút Siêu. ') + `Bộc phát ×${n.mult} sát thương trong ${E.SUPER_DUR} giây`, S.ss ? 'Nâng' : 'Mở', n.cost, '', true);
     } else h += item(null, 'bolt', hex(SUPER_COL[3]), 'Siêu Tiều Phu cấp 4 · tối đa', `Bộc phát ×${E.SUPER[3].mult} sát thương trong ${E.SUPER_DUR} giây`, '', 0, 'cur');
-    h += '<div class="sec">Kỹ năng khi biến hình</div>';
+    h += '<div class="sec">Kỹ năng · dùng bất cứ lúc nào</div>';
     E.SKILLS.forEach((k, i) => {
-      if (S.skills[i]) h += item(null, 'bolt', hex(SUPER_COL[k.need]), k.name + ' · đã học', k.desc + '. Mỗi lần biến hình dùng được 1 lần', '', 0, 'cur');
-      else if (S.ss < k.need) h += item(null, 'lock', '#d8ccb4', k.name, `Cần Siêu Tiều Phu cấp ${k.need} · ${k.cost} vàng`, '', 0, 'lock');
-      else h += item('kn' + i, 'bolt', hex(SUPER_COL[k.need]), k.name, k.desc, 'Học', k.cost, '', true);
+      const d2 = k.desc + `. Hồi chiêu ${k.cd} giây`;
+      if (S.skills[i]) h += item(null, 'bolt', hex(SUPER_COL[i + 1]), k.name + ' · đã học', d2, '', 0, 'cur');
+      else h += item('kn' + i, 'bolt', hex(SUPER_COL[i + 1]), k.name, d2, 'Học', k.cost, '', true);
     });
     h += `<div class="sec">Skin · đang được +${Math.round((E.skinMult(S) - 1) * 100)}% sát thương</div>`;
     E.SKINS.map((k, i) => [k, i]).sort((a, b) => a[0].cost - b[0].cost).forEach(([k, i]) => {
@@ -1157,8 +1182,8 @@ function buy(a) {
     showBanner(k.name + '<small>+' + Math.round(k.bonus * 100) + '% sát thương</small>'); chime(760);
   }
   else if (a.startsWith('kn')) {
-    const i = +a.slice(2), k = E.SKILLS[i]; if (S.skills[i] || S.gold < k.cost || S.ss < k.need) return;
-    S.gold -= k.cost; S.skills[i] = 1; showBanner(k.name + '<small>Biến hình rồi bấm nút kỹ năng để dùng</small>'); chime(900);
+    const i = +a.slice(2), k = E.SKILLS[i]; if (S.skills[i] || S.gold < k.cost) return;
+    S.gold -= k.cost; S.skills[i] = 1; showBanner(k.name + '<small>Bấm nút kỹ năng phía trên bảng để dùng</small>'); chime(900);
   }
   else if (a.startsWith('we')) { S.skin = +a.slice(2); buildHero(); }
   else if (a === 'g1' || a === 'g10') {
@@ -1200,7 +1225,8 @@ function hudNow() {
   $('rate').textContent = fmt(E.tapDmg(S) * m) + ' / nhát';
   $('zname').textContent = E.ZONES[zone].name + (d > 0 ? ' · ' + fmt(d * m) + '/giây' : '');
   $('hpw').classList.toggle('king', S.boss > 0 || !!boss);
-  if (S.boss > 0) { $('hbar').style.width = Math.max(0, S.boss / S.bossMax * 100) + '%'; $('tname').textContent = (E.curBoss(S)?.name || 'Boss') + ' · ' + fmt(S.boss) + ' máu'; }
+  $('hpw').classList.toggle('hurry', S.boss > 0 && S.bossT < 10);
+  if (S.boss > 0) { $('hbar').style.width = Math.max(0, S.boss / S.bossMax * 100) + '%'; $('tname').textContent = (E.curBoss(S)?.name || 'Boss') + ' · ' + fmt(S.boss) + ' máu · ⏱ ' + Math.ceil(S.bossT) + 's'; }
   else if (boss) { $('hbar').style.width = Math.max(0, boss.hp / boss.max * 100) + '%'; $('tname').textContent = 'Cây cổ thụ · còn ' + Math.ceil(boss.t) + ' giây'; }
   else { $('hbar').style.width = Math.max(0, S.cur / E.ZONES[zone].hp * 100) + '%'; $('tname').textContent = LOOK[zone].tree; }
   const chips = [];
@@ -1216,8 +1242,10 @@ function hudNow() {
   sb.firstChild.textContent = superT > 0 ? Math.ceil(superT) + 's' : 'SIÊU';
   let anyS = false;
   document.querySelectorAll('#skillBar button').forEach(b => {
-    const i = +b.dataset.s, ok = superT > 0 && S.skills[i] && S.ss >= E.SKILLS[i].need;
-    b.hidden = !ok; b.disabled = !!skillUsed[i] || !!beam || !!bomb; anyS ||= ok;
+    const i = +b.dataset.s, ok = !!S.skills[i], cd = skillCd[i];
+    b.hidden = !ok; b.disabled = cd > 0 || !!beam || !!bomb; anyS ||= ok;
+    b.style.setProperty('--p', (cd > 0 ? cd / E.SKILLS[i].cd * 100 : 0) + '%');
+    b.querySelector('i').textContent = cd > 0 ? Math.ceil(cd) + 's' : '';
   });
   $('skillBar').hidden = !anyS;
 }
@@ -1244,7 +1272,7 @@ function catchUp(first) {
   S.t = Date.now();
   if (away < 60 || d <= 0) return;
   const t0 = S.trees, w0 = S.wood;
-  E.hit(S, d * away);
+  E.hit(S, d * away, true);
   $('awayTx').textContent = `Trong ${fmtTime(away)} bạn đi vắng, người giúp đã chặt ${fmt(S.trees - t0)} cây và kiếm được ${fmt(S.wood - w0)} gỗ.`;
   $('mAway').hidden = false;
   if (!first) { setZone(E.zoneOf(S)); renderShop(); }
@@ -1259,7 +1287,7 @@ function resize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   const dist = 12 / Math.min(1, camera.aspect * 1.1);
-  camX = -.4; camera.position.set(camX, 2.4 + dist * .3, dist);
+  camX = -.4; camY = 2.4 + dist * .3; camera.position.set(camX, camY, dist);
   camera.lookAt(CAM_LOOK);
   camera.updateProjectionMatrix();
 }
@@ -1287,6 +1315,10 @@ function frame(now) {
     let n = 0; while (autoAcc >= 1 && n < 5) { autoAcc--; n++; strike(false); }
     if (autoAcc > 3) autoAcc = 0;
   }
+  if (S.boss > 0 && king && !document.querySelector('.modal:not([hidden])')) {
+    S.bossT -= dt;
+    if (S.bossT <= 0) bossLost();
+  }
   updateEvents(dt);
   updateSkills(dt);
   if (superT > 0) {
@@ -1296,13 +1328,24 @@ function frame(now) {
     a.aura.children.forEach((m, k) => { if (m.isMesh) m.scale.y = 1.8 + Math.sin(time * 14 + k * 2) * .25; });
     a.auraMat.opacity = .26 + Math.sin(time * 20) * .08;
     if (a.bolts.visible) a.bolts.children.forEach(b => { if (Math.random() < .35) { b.position.set((Math.random() - .5), .3 + Math.random() * 1.4, (Math.random() - .5)); b.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3); } b.visible = Math.random() < .6; });
-    if (superT <= 0) { superT = 0; applySuperLook(); if (clones.length) { cloneT = 0; endClones(); } }
+    if (superT <= 0) { superT = 0; applySuperLook(); }
   }
   // vung tay
   const u = hero.userData;
-  if (u.swing < 1) u.swing = Math.min(1, u.swing + dt / .2);
-  const s = u.swing, IDLE = -.55, UP = -2.7, DOWN = -1.15;
-  u.armR.rotation.x = s < .3 ? IDLE + (UP - IDLE) * ease(s / .3) : s < .55 ? UP + (DOWN - UP) * ((s - .3) / .25) ** 2 : DOWN + (IDLE - DOWN) * ease((s - .55) / .45);
+  if (u.hold > 0) u.hold -= dt; // khựng hình lúc chạm
+  else if (u.swing < 1) u.swing = Math.min(1, u.swing + dt / .24);
+  if (u.imp && u.swing >= .5) impact(u.imp);
+  const s = u.swing, IDLE = -.55, UP = -3.05, DOWN = -.85;
+  u.armR.rotation.x = s < .3 ? IDLE + (UP - IDLE) * ease(s / .3) : s < .5 ? UP + (DOWN - UP) * ((s - .3) / .2) ** 2 : DOWN + (IDLE - DOWN) * ease((s - .5) / .5);
+  // cả người ngả ra sau lấy đà rồi đổ người tới khi bổ xuống
+  const lean = s < .3 ? -.16 * ease(s / .3) : s < .5 ? -.16 + .42 * ((s - .3) / .2) ** 2 : .26 * (1 - ease((s - .5) / .5));
+  hero.rotation.x = lean;
+  const sq = s >= .5 && s < .7 ? Math.sin((s - .5) / .2 * Math.PI) * .07 : 0;
+  hero.scale.set(1 + sq, 1 - sq, 1 + sq);
+  if (hitFxT < 1) {
+    hitFxT = Math.min(1, hitFxT + dt / .18); hitFx.visible = hitFxT < 1;
+    hitFx.position.copy(HIT_AT); hitFx.scale.setScalar(.2 + ease(hitFxT) * hitFx.userData.s); hitFx.material.opacity = 1 - hitFxT;
+  }
   if (pose === 'beam') { u.armR.rotation.x = -1.45; u.armL.rotation.x = -1.45; u.armL.rotation.z = .25; }
   else if (pose === 'bomb') { u.armR.rotation.x = -3; u.armL.rotation.x = -3; u.armL.rotation.z = 0; }
   else { u.armL.rotation.x = 0; u.armL.rotation.z = -.25; }
@@ -1314,11 +1357,13 @@ function frame(now) {
   if (mainTree) {
     if (grow < 1) { grow = Math.min(1, grow + dt / .35); const g = grow; mainTree.scale.setScalar(Math.max(.01, 1 + Math.sin(g * Math.PI) * .15 * (1 - g) - (1 - ease(g)))); }
     shake = Math.max(0, shake - dt * 4);
-    mainTree.rotation.z = Math.sin(time * 45) * .05 * shake;
+    punchT += dt; const pk = punch * Math.exp(-punchT * 7);
+    mainTree.rotation.z = Math.sin(time * 45) * .04 * shake - Math.cos(punchT * 26) * .09 * pk;
+    if (grow >= 1) mainTree.scale.set(1 + pk * .05, 1 - pk * .07, 1 + pk * .05);
   }
   if (king) {
     if (king.userData.g < 1) { king.userData.g = Math.min(1, king.userData.g + dt / .5); king.scale.setScalar(Math.max(.01, ease(king.userData.g))); }
-    king.rotation.z = Math.sin(time * 45) * .025 * shake;
+    king.rotation.z = Math.sin(time * 45) * .025 * shake - Math.cos(punchT * 26) * .05 * punch * Math.exp(-punchT * 7);
     const kf = king.userData.flame; kf.visible = true; placeFlame(kf, king, 1.7, 3); kf.material.opacity = .8;
   }
   if (comp) {
@@ -1367,6 +1412,7 @@ function frame(now) {
   // mây trôi
   for (const c of clouds) { c.position.x += c.userData.v * dt; if (c.position.x > 60) c.position.x = -60; }
   camera.position.x = camX + Math.sin(time * .3) * .08 + (Math.random() - .5) * camShake;
+  camera.position.y = camY + (Math.random() - .5) * camShake * .6;
   camShake = Math.max(0, camShake - dt * 1.2);
   camera.lookAt(CAM_LOOK);
   renderer.render(scene, camera);
